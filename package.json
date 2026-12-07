@@ -1,0 +1,93 @@
+{
+  "name": "openbox",
+  "version": "1.2.0",
+  "description": "OpenBox — Fast, modern WinBox-style desktop manager & LuCI GUI client for OpenWrt routers over Web API (ubus) and SSH",
+  "author": "OpenBox Contributors",
+  "homepage": "https://github.com/benyaminbhz/openbox#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/benyaminbhz/openbox.git"
+  },
+  "bugs": {
+    "url": "https://github.com/benyaminbhz/openbox/issues"
+  },
+  "keywords": [
+    "openwrt",
+    "winbox",
+    "openbox",
+    "luci",
+    "router-manager",
+    "ubus",
+    "rpcd",
+    "uci",
+    "wireguard",
+    "openvpn",
+    "pbr",
+    "firewall4",
+    "network-management",
+    "desktop-client",
+    "electron",
+    "immortalwrt",
+    "gl-inet"
+  ],
+  "main": "dist-electron/electron/main.js",
+  "license": "MIT",
+  "scripts": {
+    "dev:renderer": "vite",
+    "build:electron": "tsc -p tsconfig.electron.json",
+    "build:renderer": "vite build",
+    "build": "npm run build:electron && npm run build:renderer",
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.electron.json --noEmit",
+    "dev": "concurrently \"npm run dev:renderer\" \"wait-on http://localhost:5173 && npm run build:electron && electron .\"",
+    "start": "npm run build && electron .",
+    "dist:portable": "npm run build && electron-builder --win portable"
+  },
+  "dependencies": {
+    "lucide-react": "^0.468.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "ssh2": "^1.16.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.2",
+    "@types/react": "^18.3.12",
+    "@types/react-dom": "^18.3.1",
+    "@types/ssh2": "^1.15.6",
+    "@vitejs/plugin-react": "^4.3.4",
+    "autoprefixer": "^10.4.20",
+    "concurrently": "^9.1.0",
+    "electron": "^33.2.1",
+    "electron-builder": "^26.18.0",
+    "postcss": "^8.4.49",
+    "tailwindcss": "^3.4.17",
+    "typescript": "^5.7.2",
+    "vite": "^6.0.3",
+    "wait-on": "^8.0.1"
+  },
+  "build": {
+    "appId": "io.github.benyaminbhz.openbox",
+    "productName": "OpenBox",
+    "icon": "build/icon.ico",
+    "asar": true,
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "dist/**/*",
+      "dist-electron/**/*",
+      "build/**/*",
+      "package.json"
+    ],
+    "win": {
+      "target": [
+        "portable"
+      ],
+      "icon": "build/icon.ico",
+      "signExecutable": false,
+      "artifactName": "OpenBox-${version}-portable.${ext}"
+    },
+    "portable": {
+      "artifactName": "OpenBox-${version}-portable.${ext}"
+    }
+  }
+}

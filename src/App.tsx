@@ -1,0 +1,85 @@
+import React, { useCallback, useEffect, useState } from 'react';
+import { ConnectionManager } from './components/ConnectionManager';
+import { WorkspaceShell } from './components/WorkspaceShell';
+import type { ActiveConnection, ConnectionResult, RouterProfile } from './shared/types';
+
+const THEME_STORAGE_KEY = 'openbox-theme';
+const LEGACY_THEME_STORAGE_KEY = 'openwrt-desktop-theme';
+
+export const App: React.FC = () => {
+  const [theme, setTheme] = useState<'dark' | 'light'>(() => {
+    const saved =
+      localStorage.getItem(THEME_STORAGE_KEY) ?? localStorage.getItem(LEGACY_THEME_STORAGE_KEY);
+    return saved === 'light' ? 'light' : 'dark';
+  });
+  const [profiles, setProfiles] = useState<RouterProfile[]>([]);
+  const [connections, setConnections] = useState<ActiveConnection[]>([]);
+  const [activeTabId, setActiveTabId] = useState<string>('routers');
+
+  useEffect(() => {
+    const root = document.documentElement;
+    if (theme === 'dark') {
+      root.classList.add('dark');
+    } else {
+      root.classList.remove('dark');
+    }
+    localStorage.setItem(THEME_STORAGE_KEY, theme);
+  }, [theme]);
+
+  const refreshProfiles = useCallback(async () => {
+    const list = await window.openwrtApi.listProfiles();
+    setProfiles(list);
+  }, []);
+
+  const refreshConnections = useCallback(async () => {
+    const active = await window.openwrtApi.getConnections();
+    setConnections(active);
+  }, []);
+
+  useEffect(() => {
+    void refreshProfiles();
+    void refreshConnections();
+  }, [refreshProfiles, refreshConnections]);
+
+  const handleConnected = useCallback(
+    async (profileId: string, _result: Extract<ConnectionResult, { ok: true }>) => {
+      await refreshConnections();
+      setActiveTabId(profileId);
+    },
+    [refreshConnections],
+  );
+
+  const handleDisconnect = useCallback(
+    async (profileId: string) => {
+      await window.openwrtApi.disconnect(profileId);
+      const updated = await window.openwrtApi.getConnections();
+      setConnections(updated);
+      if (activeTabId === profileId) {
+        setActiveTabId(updated.length > 0 ? updated[0].profileId : 'routers');
+      }
+    },
+    [activeTabId],
+  );
+
+  return (
+    <WorkspaceShell
+      theme={theme}
+      onToggleTheme={() => setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'))}
+      profiles={profiles}
+      connections={connections}
+      activeTabId={activeTabId}
+      onSelectTab={setActiveTabId}
+      onDisconnect={handleDisconnect}
+    >
+      <ConnectionManager
+        profiles={profiles}
+        connections={connections}
+        onRefreshProfiles={refreshProfiles}
+        onConnected={handleConnected}
+        onSelectActiveTab={setActiveTabId}
+      />
+    </WorkspaceShell>
+  );
+};
+
+export default App;
