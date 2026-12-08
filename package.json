@@ -2,7 +2,10 @@
   "name": "openbox",
   "version": "1.2.0",
   "description": "OpenBox — Fast, modern WinBox-style desktop manager & LuCI GUI client for OpenWrt routers over Web API (ubus) and SSH",
-  "author": "OpenBox Contributors",
+  "author": {
+    "name": "OpenBox Contributors",
+    "email": "noreply@users.noreply.github.com"
+  },
   "homepage": "https://github.com/benyaminbhz/openbox#readme",
   "repository": {
     "type": "git",
@@ -40,7 +43,10 @@
     "typecheck": "tsc --noEmit && tsc -p tsconfig.electron.json --noEmit",
     "dev": "concurrently \"npm run dev:renderer\" \"wait-on http://localhost:5173 && npm run build:electron && electron .\"",
     "start": "npm run build && electron .",
-    "dist:portable": "npm run build && electron-builder --win portable"
+    "dist:portable": "npm run build && electron-builder --win portable",
+    "dist:win": "npm run build && electron-builder --win portable",
+    "dist:mac": "npm run build && electron-builder --mac",
+    "dist:linux": "npm run build && electron-builder --linux"
   },
   "dependencies": {
     "lucide-react": "^0.468.0",
@@ -67,7 +73,6 @@
   "build": {
     "appId": "io.github.benyaminbhz.openbox",
     "productName": "OpenBox",
-    "icon": "build/icon.ico",
     "asar": true,
     "directories": {
       "output": "release"
@@ -88,6 +93,24 @@
     },
     "portable": {
       "artifactName": "OpenBox-${version}-portable.${ext}"
+    },
+    "mac": {
+      "category": "public.app-category.developer-tools",
+      "icon": "build/icon.png",
+      "identity": null,
+      "target": [
+        { "target": "dmg", "arch": ["x64", "arm64"] },
+        { "target": "zip", "arch": ["x64", "arm64"] }
+      ],
+      "artifactName": "OpenBox-${version}-mac-${arch}.${ext}"
+    },
+    "linux": {
+      "category": "Network",
+      "icon": "build/icon.png",
+      "maintainer": "OpenBox Contributors <noreply@users.noreply.github.com>",
+      "synopsis": "WinBox-style desktop manager for OpenWrt routers",
+      "target": ["AppImage", "deb"],
+      "artifactName": "OpenBox-${version}-linux-${arch}.${ext}"
     }
   }
 }

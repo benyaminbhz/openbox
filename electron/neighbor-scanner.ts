@@ -1,27 +1,63 @@
 import { execFile } from 'node:child_process';
+import fs from 'node:fs';
 import http from 'node:http';
 import https from 'node:https';
 import net from 'node:net';
 import os from 'node:os';
 import type { DiscoveredNeighbor } from '../src/shared/types';
 
+/** Normalizes a MAC such as "a:b:c:d:e:f" or "AA-BB-..." to "AA:BB:CC:DD:EE:FF" (macOS drops leading zeros). */
+function normalizeMac(raw: string): string | null {
+  const parts = raw.split(/[:-]/);
+  if (parts.length !== 6 || parts.some((p) => !/^[0-9a-fA-F]{1,2}$/.test(p))) return null;
+  const mac = parts.map((p) => p.padStart(2, '0')).join(':').toUpperCase();
+  return mac === '00:00:00:00:00:00' || mac === 'FF:FF:FF:FF:FF:FF' ? null : mac;
+}
+
+/**
+ * Parses `arp -a` output of all three platforms:
+ *   Windows: "  192.168.1.1          aa-bb-cc-dd-ee-ff     dynamic"
+ *   macOS:   "? (192.168.1.1) at a:b:c:d:e:f on en0 ifscope [ethernet]"
+ *   Linux:   "_gateway (192.168.1.1) at aa:bb:cc:dd:ee:ff [ether] on eth0"
+ */
+function parseArpOutput(text: string): Map<string, string> {
+  const map = new Map<string, string>();
+  for (const line of text.split(/\r?\n/)) {
+    const match = /(\d+\.\d+\.\d+\.\d+)\)?\s+(?:at\s+)?([0-9a-fA-F]{1,2}(?:[:-][0-9a-fA-F]{1,2}){5})/.exec(line);
+    if (!match) continue;
+    const mac = normalizeMac(match[2]);
+    if (mac) map.set(match[1], mac);
+  }
+  return map;
+}
+
+/** Linux: /proc/net/arp is always present, whereas the `arp` binary (net-tools) often is not. */
+function readProcNetArp(): Map<string, string> {
+  const map = new Map<string, string>();
+  try {
+    const lines = fs.readFileSync('/proc/net/arp', 'utf8').split('\n').slice(1);
+    for (const line of lines) {
+      const cols = line.trim().split(/\s+/);
+      // IP address, HW type, Flags, HW address, Mask, Device
+      if (cols.length >= 4 && cols[2] !== '0x0') {
+        const mac = normalizeMac(cols[3]);
+        if (mac) map.set(cols[0], mac);
+      }
+    }
+  } catch {
+    // ignore: fall back to the arp command
+  }
+  return map;
+}
+
 function readArpTable(): Promise<Map<string, string>> {
+  if (process.platform === 'linux') {
+    const fromProc = readProcNetArp();
+    if (fromProc.size > 0) return Promise.resolve(fromProc);
+  }
   return new Promise((resolve) => {
     execFile('arp', ['-a'], { timeout: 2500 }, (err, stdout) => {
-      const map = new Map<string, string>();
-      if (err || !stdout) {
-        resolve(map);
-        return;
-      }
-      for (const line of stdout.split(/\r?\n/)) {
-        const match = /(\d+\.\d+\.\d+\.\d+)\s+([0-9a-fA-F]{2}[:-][0-9a-fA-F]{2}[:-][0-9a-fA-F]{2}[:-][0-9a-fA-F]{2}[:-][0-9a-fA-F]{2}[:-][0-9a-fA-F]{2})/.exec(
-          line,
-        );
-        if (match) {
-          map.set(match[1], match[2].replace(/-/g, ':').toUpperCase());
-        }
-      }
-      resolve(map);
+      resolve(err || !stdout ? new Map<string, string>() : parseArpOutput(stdout));
     });
   });
 }
@@ -152,7 +188,8 @@ export async function discoverOpenWrtNeighbors(): Promise<DiscoveredNeighbor[]> 
   for (const [name, addrs] of Object.entries(netIfaces)) {
     if (!addrs) continue;
     const lowerName = name.toLowerCase();
-    if (/virtualbox|vmware|loopback|zedsecure|openvpn|tap|hyper-v/.test(lowerName)) {
+    // Skip virtual/tunnel adapters on every platform (Windows, macOS utun/bridge/vmnet, Linux docker/veth/virbr)
+    if (/virtualbox|vmware|vmnet|loopback|zedsecure|openvpn|hyper-v|^tap|^tun|^utun|^docker|^br-|^veth|^virbr|^vboxnet|^lo$/.test(lowerName)) {
       continue;
     }
     for (const addr of addrs) {

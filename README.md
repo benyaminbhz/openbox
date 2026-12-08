@@ -98,6 +98,21 @@ npm run dist:portable
 
 Generates a single standalone portable executable in `release/` (`OpenBox-<version>-portable.exe`) with no installer required.
 
+### macOS and Linux builds
+
+```bash
+npm run dist:mac     # run on a Mac: .dmg + .zip for Intel (x64) and Apple Silicon (arm64)
+npm run dist:linux   # run on Linux: .AppImage + .deb
+```
+
+Each target must be built on its own operating system. The `Build` GitHub Actions workflow does this for all three: run it manually, or push a `v*` tag to attach the Windows, macOS and Linux files to the release.
+
+Notes:
+- The macOS build is **not signed or notarized**. On first launch right-click the app and choose **Open** (or allow it under *System Settings → Privacy & Security*).
+- Saved router passwords are encrypted with the OS keychain (`safeStorage`). On Linux a keyring such as `gnome-keyring` or KWallet must be installed and unlocked, otherwise OpenBox refuses to store credentials.
+- On Ubuntu 24.04 and newer the `AppImage` may need `--no-sandbox` because of the AppArmor user-namespace restriction; the `.deb` package does not.
+- Neighbour discovery reads the ARP table (`/proc/net/arp` on Linux, `arp -a` on Windows and macOS).
+
 ---
 
 ## Frequently Asked Questions (FAQ)

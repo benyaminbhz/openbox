@@ -140,10 +140,15 @@ function writeStoredProfiles(profiles: StoredProfile[]): void {
   fs.writeFileSync(filePath, JSON.stringify(profiles, null, 2), 'utf8');
 }
 
+const SECRET_STORE_HINT =
+  process.platform === 'linux'
+    ? ' On Linux install and unlock a keyring (gnome-keyring or KWallet, e.g. "sudo apt install gnome-keyring"), then restart OpenBox.'
+    : '';
+
 function encryptSecret(secret: string): string {
   if (!safeStorage.isEncryptionAvailable()) {
     throw new Error(
-      'OS-level secret encryption is unavailable; refusing to store plaintext credentials.',
+      `OS-level secret encryption is unavailable; refusing to store plaintext credentials.${SECRET_STORE_HINT}`,
     );
   }
   return safeStorage.encryptString(secret).toString('base64');
@@ -154,7 +159,7 @@ function decryptSecret(encryptedBase64?: string): string | undefined {
     return undefined;
   }
   if (!safeStorage.isEncryptionAvailable()) {
-    throw new Error('OS-level secret encryption is unavailable; cannot decrypt credentials.');
+    throw new Error(`OS-level secret encryption is unavailable; cannot decrypt credentials.${SECRET_STORE_HINT}`);
   }
   return safeStorage.decryptString(Buffer.from(encryptedBase64, 'base64'));
 }
