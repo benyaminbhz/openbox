@@ -136,8 +136,11 @@ function readStoredProfiles(): StoredProfile[] {
 
 function writeStoredProfiles(profiles: StoredProfile[]): void {
   const filePath = getProfilesFilePath();
-  fs.mkdirSync(path.dirname(filePath), { recursive: true });
-  fs.writeFileSync(filePath, JSON.stringify(profiles, null, 2), 'utf8');
+  const dir = path.dirname(filePath);
+  const tmpPath = `${filePath}.tmp`;
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(tmpPath, JSON.stringify(profiles, null, 2), 'utf8');
+  fs.renameSync(tmpPath, filePath);
 }
 
 const SECRET_STORE_HINT =

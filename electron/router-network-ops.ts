@@ -378,6 +378,7 @@ export async function savePbrPolicy(
     interface: input.interface.trim(),
   };
   if (input.srcAddr?.trim()) values.src_addr = input.srcAddr.trim();
+  if (input.srcPort?.trim()) values.src_port = input.srcPort.trim();
   if (input.destAddr?.trim()) values.dest_addr = input.destAddr.trim();
   if (input.destPort?.trim()) values.dest_port = input.destPort.trim();
   if (input.proto?.trim()) values.proto = input.proto.trim();
@@ -389,6 +390,7 @@ export async function savePbrPolicy(
     await ubusCall('uci', 'set', { config: 'pbr', section: input.section, values });
     for (const [opt, val] of [
       ['src_addr', input.srcAddr],
+      ['src_port', input.srcPort],
       ['dest_addr', input.destAddr],
       ['dest_port', input.destPort],
       ['proto', input.proto],

@@ -255,6 +255,7 @@ export interface PbrPolicyInput {
   name: string;
   enabled: boolean;
   srcAddr?: string;
+  srcPort?: string;
   destAddr?: string;
   destPort?: string;
   proto?: string;

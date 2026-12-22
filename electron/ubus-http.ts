@@ -192,6 +192,7 @@ export class UbusHttpSession {
     method: string,
     args: Record<string, unknown> = {},
     allowRelogin = true,
+    timeoutMs = 8000,
   ): Promise<T> {
     if (!this.token || !this.activeTarget) {
       await this.login();
@@ -209,13 +210,14 @@ export class UbusHttpSession {
       this.config.host,
       this.config.allowSelfSigned ?? true,
       body,
+      timeoutMs,
     );
 
     if (res.error) {
       if (res.error.code === -32002 && allowRelogin) {
         this.token = null;
         await this.login();
-        return this.call<T>(object, method, args, false);
+        return this.call<T>(object, method, args, false, timeoutMs);
       }
       throw new Error(res.error.message || 'ubus RPC error');
     }
@@ -229,7 +231,7 @@ export class UbusHttpSession {
     if (statusCode === 6 && allowRelogin) {
       this.token = null;
       await this.login();
-      return this.call<T>(object, method, args, false);
+      return this.call<T>(object, method, args, false, timeoutMs);
     }
     if (statusCode !== 0) {
       throw new Error(`${object}.${method}: ${describeUbusStatus(statusCode)}`);

@@ -72,28 +72,44 @@ export const PbrView: React.FC<PbrViewProps> = ({ profileId }) => {
   };
 
   const handleToggleRule = async (rule: PbrPolicyRule): Promise<void> => {
-    await window.openwrtApi.savePbrPolicy(profileId, {
+    setError(null);
+    const res = await window.openwrtApi.savePbrPolicy(profileId, {
       section: rule.section,
       name: rule.name,
       enabled: !rule.enabled,
       srcAddr: rule.srcAddr,
+      srcPort: rule.srcPort,
       destAddr: rule.destAddr,
       destPort: rule.destPort,
       proto: rule.proto,
       interface: rule.interface,
     });
+    if (!res.ok) {
+      setError(res.error ?? 'Failed to toggle PBR rule.');
+      return;
+    }
     await loadPbr();
   };
 
   const handleDelete = async (section: string): Promise<void> => {
-    await window.openwrtApi.deletePbrPolicy(profileId, section);
+    setError(null);
+    const res = await window.openwrtApi.deletePbrPolicy(profileId, section);
+    if (!res.ok) {
+      setError(res.error ?? 'Failed to delete PBR rule.');
+      return;
+    }
     await loadPbr();
   };
 
   const handleReloadService = async (): Promise<void> => {
     setReloadingPbr(true);
+    setError(null);
     try {
-      await window.openwrtApi.serviceAction(profileId, 'pbr', 'restart');
+      const res = await window.openwrtApi.serviceAction(profileId, 'pbr', 'restart');
+      if (!res.ok) {
+        setError(res.error ?? 'Failed to restart pbr service.');
+        return;
+      }
       await loadPbr();
     } finally {
       setReloadingPbr(false);

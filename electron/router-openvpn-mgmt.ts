@@ -54,15 +54,19 @@ export async function collectOpenVpnMgmt(
 
   const trimmed = probe.stdout.trim();
   if (trimmed.startsWith('{')) {
-    const parsed = JSON.parse(trimmed) as OpenVpnMgmtSnapshot;
-    return {
-      configured: Boolean(parsed.configured),
-      globalCertCn: parsed.globalCertCn || undefined,
-      hasGlobalRawKey: Boolean(parsed.hasGlobalRawKey),
-      hasEncryptedKey: Boolean(parsed.hasEncryptedKey),
-      users: Array.isArray(parsed.users) ? parsed.users : [],
-      profiles: Array.isArray(parsed.profiles) ? parsed.profiles : [],
-    };
+    try {
+      const parsed = JSON.parse(trimmed) as OpenVpnMgmtSnapshot;
+      return {
+        configured: Boolean(parsed.configured),
+        globalCertCn: parsed.globalCertCn || undefined,
+        hasGlobalRawKey: Boolean(parsed.hasGlobalRawKey),
+        hasEncryptedKey: Boolean(parsed.hasEncryptedKey),
+        users: Array.isArray(parsed.users) ? parsed.users : [],
+        profiles: Array.isArray(parsed.profiles) ? parsed.profiles : [],
+      };
+    } catch {
+      throw new Error('Malformed JSON response from router ovpn-mgmt-ctl status.');
+    }
   }
 
   let configured = false;
@@ -127,8 +131,12 @@ export async function saveOpenVpnUser(
   }
   const out = res.stdout.trim();
   if (out.startsWith('{')) {
-    const parsed = JSON.parse(out) as { ok?: boolean; error?: string };
-    return parsed.ok ? { ok: true } : { ok: false, error: parsed.error || 'Failed to save user.' };
+    try {
+      const parsed = JSON.parse(out) as { ok?: boolean; error?: string };
+      return parsed.ok ? { ok: true } : { ok: false, error: parsed.error || 'Failed to save user.' };
+    } catch {
+      return { ok: false, error: 'Malformed JSON response from router ovpn-mgmt-ctl.' };
+    }
   }
   return { ok: true };
 }
@@ -223,7 +231,11 @@ export async function updateOpenVpnGlobalKey(
   }
   const out = res.stdout.trim();
   if (out.startsWith('{')) {
-    return JSON.parse(out) as OpenVpnGlobalKeyResult;
+    try {
+      return JSON.parse(out) as OpenVpnGlobalKeyResult;
+    } catch {
+      return { ok: false, error: 'Malformed JSON response from router ovpn-mgmt-ctl.' };
+    }
   }
   return { ok: true };
 }

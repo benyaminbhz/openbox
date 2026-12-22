@@ -96,6 +96,21 @@ export async function saveInterfaceConfig(
 
   if (input.section) {
     await ubusCall('uci', 'set', { config: 'network', section: sec, values });
+    const optsToClear: string[] = [];
+    if (!input.device?.trim()) optsToClear.push('device');
+    if (!input.mtu?.trim()) optsToClear.push('mtu');
+    if (input.proto !== 'static') {
+      optsToClear.push('ipaddr', 'netmask', 'gateway', 'dns');
+    } else {
+      if (!input.gateway?.trim()) optsToClear.push('gateway');
+      if (!input.dns?.trim()) optsToClear.push('dns');
+    }
+    if (input.proto !== 'pppoe') {
+      optsToClear.push('username', 'password');
+    }
+    for (const option of optsToClear) {
+      await safeUbus(ubusCall, 'uci', 'delete', { config: 'network', section: sec, option });
+    }
   } else {
     await ubusCall('uci', 'add', { config: 'network', type: 'interface', name: sec, values });
   }
@@ -136,6 +151,19 @@ export async function saveStaticRoute(
 
   if (input.section && safeName(input.section)) {
     await ubusCall('uci', 'set', { config: 'network', section: input.section, values });
+    for (const [opt, val] of [
+      ['netmask', input.netmask],
+      ['gateway', input.gateway],
+      ['metric', input.metric],
+    ] as const) {
+      if (!val?.trim()) {
+        await safeUbus(ubusCall, 'uci', 'delete', {
+          config: 'network',
+          section: input.section,
+          option: opt,
+        });
+      }
+    }
   } else {
     await ubusCall('uci', 'add', { config: 'network', type: 'route', values });
   }
@@ -229,6 +257,13 @@ export async function saveStaticLease(
 
   if (input.section && safeName(input.section)) {
     await ubusCall('uci', 'set', { config: 'dhcp', section: input.section, values });
+    if (!input.leasetime?.trim()) {
+      await safeUbus(ubusCall, 'uci', 'delete', {
+        config: 'dhcp',
+        section: input.section,
+        option: 'leasetime',
+      });
+    }
   } else {
     await ubusCall('uci', 'add', { config: 'dhcp', type: 'host', values });
   }

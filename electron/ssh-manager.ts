@@ -626,7 +626,7 @@ export class SshManager {
           code?: number;
           stdout?: string;
           stderr?: string;
-        }>('file', 'exec', { command: '/bin/sh', params: ['-c', command] });
+        }>('file', 'exec', { command: '/bin/sh', params: ['-c', command] }, true, timeoutMs);
         return {
           stdout: res.stdout ?? '',
           stderr: res.stderr ?? '',

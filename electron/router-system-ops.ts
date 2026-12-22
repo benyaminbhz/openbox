@@ -19,6 +19,12 @@ function safeName(value: string): boolean {
   return /^[a-zA-Z0-9_.-]+$/.test(value);
 }
 
+/** Portable base64 encode/decode shell snippets for BusyBox builds lacking the base64 applet. */
+const SH_B64_DEC =
+  'if command -v base64 >/dev/null 2>&1; then base64 -d; elif command -v openssl >/dev/null 2>&1; then openssl base64 -d -A; else echo "NO_BASE64" >&2; exit 1; fi';
+const SH_B64_ENC_FILE = (filePath: string): string =>
+  `if command -v base64 >/dev/null 2>&1; then base64 ${filePath}; elif command -v openssl >/dev/null 2>&1; then openssl base64 -A < ${filePath}; else echo "NO_BASE64" >&2; exit 1; fi`;
+
 const ROLE_ACL_FILE = '/usr/share/rpcd/acl.d/openbox-roles.json';
 
 const ROLE_ACL_DEFINITION = {
@@ -151,7 +157,7 @@ async function ensureRoleAclFile(shExec: ShellExecutor): Promise<void> {
   const aclB64 = Buffer.from(JSON.stringify(ROLE_ACL_DEFINITION, null, 2), 'utf8').toString('base64');
   const cmd = [
     'mkdir -p /usr/share/rpcd/acl.d',
-    `echo '${aclB64}' | base64 -d > ${ROLE_ACL_FILE}`,
+    `printf '%s' '${aclB64}' | (${SH_B64_DEC}) > ${ROLE_ACL_FILE}`,
     `chmod 644 ${ROLE_ACL_FILE}`,
   ].join(' && ');
   const res = await shExec(cmd, 10000);
@@ -163,7 +169,7 @@ async function ensureRoleAclFile(shExec: ShellExecutor): Promise<void> {
 async function hashPasswordOnRouter(shExec: ShellExecutor, password: string): Promise<string> {
   const pwB64 = Buffer.from(password, 'utf8').toString('base64');
   const cmd = [
-    `pw=$(echo '${pwB64}' | base64 -d)`,
+    `pw=$(printf '%s' '${pwB64}' | (${SH_B64_DEC}))`,
     'if command -v openssl >/dev/null 2>&1; then printf "%s\\n" "$pw" | openssl passwd -5 -stdin; ' +
       'elif command -v uhttpd >/dev/null 2>&1; then uhttpd -m "$pw"; ' +
       'else echo "NO_HASHER" >&2; exit 1; fi',
@@ -212,7 +218,10 @@ export async function saveRouterUser(
 
   if (input.password && input.password.length > 0) {
     if (username === 'root') {
-      return { ok: false, error: 'Change the root Linux password in LuCI or Terminal (passwd).' };
+      return {
+        ok: false,
+        error: 'Change the root Linux password in Tools → Root Password or Terminal (passwd).',
+      };
     }
     values.password = await hashPasswordOnRouter(shExec, input.password);
   }
@@ -296,11 +305,11 @@ export async function execDiagnostic(
   sourceInterface?: string,
 ): Promise<CommandExecResult> {
   const host = target.trim();
-  if (!/^[a-zA-Z0-9.:-]+$/.test(host)) {
+  if (!/^[a-zA-Z0-9][a-zA-Z0-9.:-]*$/.test(host)) {
     return { ok: false, stdout: '', stderr: 'Invalid target hostname or IP.', code: 1 };
   }
   const iface = sourceInterface?.trim();
-  if (iface && !safeName(iface)) {
+  if (iface && (!safeName(iface) || iface.startsWith('-'))) {
     return { ok: false, stdout: '', stderr: 'Invalid interface name.', code: 1 };
   }
 
@@ -334,7 +343,7 @@ export async function createBackupArchive(
 
   const res = await shExec(
     'sysupgrade -b /tmp/owrt-desktop-backup.tar.gz >/dev/null 2>&1 && ' +
-      'base64 /tmp/owrt-desktop-backup.tar.gz && rm -f /tmp/owrt-desktop-backup.tar.gz',
+      `(${SH_B64_ENC_FILE('/tmp/owrt-desktop-backup.tar.gz')}) && rm -f /tmp/owrt-desktop-backup.tar.gz`,
     20000,
   );
   if (res.code !== 0 || !res.stdout.trim()) {
@@ -400,7 +409,7 @@ export async function runPackageAction(
   pkgName?: string,
 ): Promise<CommandExecResult> {
   const pkg = pkgName?.trim() ?? '';
-  if (action !== 'update' && !/^[a-zA-Z0-9_.+-]+$/.test(pkg)) {
+  if (action !== 'update' && (!/^[a-zA-Z0-9][a-zA-Z0-9_.+-]*$/.test(pkg))) {
     return { ok: false, stdout: '', stderr: 'Invalid package name.', code: 1 };
   }
 
@@ -482,7 +491,7 @@ export async function changeRootPassword(
     return { ok: false, error: 'Password must be at least 4 characters.' };
   }
   const pwB64 = Buffer.from(newPassword, 'utf8').toString('base64');
-  const cmd = `pw=$(echo '${pwB64}' | base64 -d); printf '%s\\n%s\\n' "$pw" "$pw" | passwd root >/dev/null 2>&1`;
+  const cmd = `pw=$(printf '%s' '${pwB64}' | (${SH_B64_DEC})); printf '%s\\n%s\\n' "$pw" "$pw" | passwd root >/dev/null 2>&1`;
   const res = await shExec(cmd, 8000);
   return res.code === 0
     ? { ok: true }
@@ -493,7 +502,7 @@ export async function saveCrontab(shExec: ShellExecutor, content: string): Promi
   const normalized = content.replace(/\r\n/g, '\n');
   const b64 = Buffer.from(normalized.endsWith('\n') || !normalized ? normalized : `${normalized}\n`, 'utf8').toString('base64');
   const res = await shExec(
-    `mkdir -p /etc/crontabs && echo '${b64}' | base64 -d > /etc/crontabs/root && /etc/init.d/cron enable >/dev/null 2>&1; /etc/init.d/cron restart >/dev/null 2>&1`,
+    `mkdir -p /etc/crontabs && printf '%s' '${b64}' | (${SH_B64_DEC}) > /etc/crontabs/root && /etc/init.d/cron enable >/dev/null 2>&1; /etc/init.d/cron restart >/dev/null 2>&1`,
     10000,
   );
   return res.code === 0
