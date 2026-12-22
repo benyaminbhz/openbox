@@ -13,9 +13,11 @@ import {
   Search,
   Settings,
   Trash2,
+  Undo2,
+  Upload,
 } from 'lucide-react';
 import { formatBytes } from '../shared/format';
-import type { DiagToolType, PackageManagerSnapshot } from '../shared/types';
+import type { DiagToolType, PackageManagerSnapshot, UciChangesSnapshot } from '../shared/types';
 
 interface ToolsViewProps {
   profileId: string;
@@ -42,6 +44,9 @@ export const ToolsView: React.FC<ToolsViewProps> = ({ profileId }) => {
   const [newRootPw, setNewRootPw] = useState('');
 
   const [backupBusy, setBackupBusy] = useState(false);
+  const [restoreBusy, setRestoreBusy] = useState(false);
+  const [uciChanges, setUciChanges] = useState<UciChangesSnapshot | null>(null);
+  const [uciBusy, setUciBusy] = useState(false);
   const [confirmReboot, setConfirmReboot] = useState(false);
   const [rebootBusy, setRebootBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
@@ -77,11 +82,25 @@ export const ToolsView: React.FC<ToolsViewProps> = ({ profileId }) => {
     void loadSystemData();
   }, [loadSystemData]);
 
+  const loadUciChanges = useCallback(async () => {
+    setUciBusy(true);
+    try {
+      const res = await window.openwrtApi.fetchUciChanges(profileId);
+      if (res.ok) setUciChanges(res.data);
+      else setError(res.error);
+    } finally {
+      setUciBusy(false);
+    }
+  }, [profileId]);
+
   useEffect(() => {
     if (subTab === 'packages' && !pkgSnap && !pkgBusy) {
       void loadPackages();
     }
-  }, [subTab, pkgSnap, pkgBusy, loadPackages]);
+    if (subTab === 'system' && !uciChanges && !uciBusy) {
+      void loadUciChanges();
+    }
+  }, [subTab, pkgSnap, pkgBusy, loadPackages, uciChanges, uciBusy, loadUciChanges]);
 
   const filteredPkgs = useMemo(() => {
     const list = pkgSnap?.installed ?? [];
@@ -138,6 +157,43 @@ export const ToolsView: React.FC<ToolsViewProps> = ({ profileId }) => {
       }
     } finally {
       setBackupBusy(false);
+    }
+  };
+
+  const handleRestoreBackup = async (): Promise<void> => {
+    setRestoreBusy(true);
+    setNotice(null);
+    setError(null);
+    try {
+      const res = await window.openwrtApi.restoreBackup(profileId);
+      if (res.canceled) return;
+      if (res.ok && res.restoredPath) {
+        setNotice(
+          `Restored backup (${formatBytes(res.sizeBytes ?? 0)}) from ${res.restoredPath}. Reboot the router to apply all restored settings.`,
+        );
+        void loadUciChanges();
+      } else {
+        setError(res.error ?? 'Backup restore failed.');
+      }
+    } finally {
+      setRestoreBusy(false);
+    }
+  };
+
+  const handleRevertUci = async (config?: string): Promise<void> => {
+    setUciBusy(true);
+    setNotice(null);
+    setError(null);
+    try {
+      const res = await window.openwrtApi.revertUciChanges(profileId, config);
+      if (res.ok) {
+        setNotice(config ? `Reverted uncommitted changes in ${config}.` : 'Reverted all uncommitted UCI changes.');
+        await loadUciChanges();
+      } else {
+        setError(res.error ?? 'Failed to revert UCI changes.');
+      }
+    } finally {
+      setUciBusy(false);
     }
   };
 
@@ -407,23 +463,82 @@ export const ToolsView: React.FC<ToolsViewProps> = ({ profileId }) => {
             </button>
           </div>
 
-          <div className="rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900/70">
-            <h2 className="mb-1.5 flex items-center gap-2 text-sm font-semibold">
+          <div className="space-y-2.5 rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900/70">
+            <h2 className="flex items-center gap-2 text-sm font-semibold">
               <Download className="h-4 w-4 text-emerald-500" />
-              Configuration Backup
+              Configuration Backup & Restore
             </h2>
-            <p className="mb-3 text-xs text-slate-500">
-              Download a full <span className="font-mono">.tar.gz</span> configuration archive.
+            <p className="text-xs text-slate-500">
+              Download or restore a full <span className="font-mono">.tar.gz</span> OpenWrt backup archive.
             </p>
             <button
               type="button"
               onClick={() => void handleBackup()}
-              disabled={backupBusy}
-              className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-emerald-600 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-500"
+              disabled={backupBusy || restoreBusy}
+              className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-emerald-600 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-500 disabled:opacity-60"
             >
               <Download className="h-3.5 w-3.5" />
               {backupBusy ? 'Creating Archive...' : 'Download Backup (.tar.gz)'}
             </button>
+            <button
+              type="button"
+              onClick={() => void handleRestoreBackup()}
+              disabled={backupBusy || restoreBusy}
+              className="inline-flex w-full items-center justify-center gap-2 rounded-lg border border-amber-300 bg-amber-50 px-4 py-2 text-xs font-semibold text-amber-800 hover:bg-amber-100 disabled:opacity-60 dark:border-amber-800/70 dark:bg-amber-950/30 dark:text-amber-300"
+            >
+              <Upload className="h-3.5 w-3.5" />
+              {restoreBusy ? 'Validating & Restoring...' : 'Restore Backup (.tar.gz)'}
+            </button>
+          </div>
+
+          <div className="space-y-2.5 rounded-xl border border-slate-200 bg-white p-5 md:col-span-2 dark:border-slate-800 dark:bg-slate-900/70">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="text-sm font-semibold">Pending UCI Changes (Diff / Revert)</h2>
+                <p className="text-xs text-slate-500">
+                  Inspect staged configuration edits before committing or discard uncommitted changes.
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={uciBusy}
+                  onClick={() => void loadUciChanges()}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium hover:bg-slate-100 disabled:opacity-50 dark:border-slate-700 dark:hover:bg-slate-800"
+                >
+                  <RefreshCw className={`h-3.5 w-3.5 ${uciBusy ? 'animate-spin' : ''}`} />
+                  Refresh
+                </button>
+                <button
+                  type="button"
+                  disabled={uciBusy || !uciChanges || uciChanges.lines.length === 0}
+                  onClick={() => void handleRevertUci()}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-rose-300 bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-100 disabled:opacity-50 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-300"
+                >
+                  <Undo2 className="h-3.5 w-3.5" />
+                  Revert All
+                </button>
+              </div>
+            </div>
+            {uciChanges && uciChanges.configs.length > 0 && (
+              <div className="flex flex-wrap gap-1.5">
+                {uciChanges.configs.map((cfg) => (
+                  <button
+                    key={cfg}
+                    type="button"
+                    disabled={uciBusy}
+                    onClick={() => void handleRevertUci(cfg)}
+                    className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-slate-50 px-2 py-1 font-mono text-[11px] hover:border-rose-300 hover:text-rose-600 dark:border-slate-700 dark:bg-slate-800/70"
+                  >
+                    <Undo2 className="h-3 w-3" />
+                    revert {cfg}
+                  </button>
+                ))}
+              </div>
+            )}
+            <pre className="max-h-44 overflow-auto rounded-lg border border-slate-800 bg-slate-950 p-3 font-mono text-[11px] text-slate-200">
+              {uciChanges?.raw || (uciBusy ? 'Checking staged changes...' : 'No uncommitted UCI changes.')}
+            </pre>
           </div>
 
           <div className="rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900/70">

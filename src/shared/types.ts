@@ -304,6 +304,28 @@ export interface BackupDownloadResult {
   error?: string;
 }
 
+export interface BackupRestoreResult {
+  ok: boolean;
+  restoredPath?: string;
+  sizeBytes?: number;
+  canceled?: boolean;
+  error?: string;
+}
+
+export interface UciChangesSnapshot {
+  raw: string;
+  lines: string[];
+  configs: string[];
+}
+
+export interface UpdateCheckResult {
+  hasUpdate: boolean;
+  currentVersion: string;
+  latestVersion: string;
+  releaseUrl: string;
+  error?: string;
+}
+
 export type ConnectionResult =
   | { ok: true; board: RouterBoardInfo }
   | { ok: false; error: string };
@@ -452,5 +474,16 @@ export interface OpenWrtApi {
   changeRootPassword: (profileId: string, newPassword: string) => Promise<ActionResult>;
   saveCrontab: (profileId: string, content: string) => Promise<ActionResult>;
   downloadBackup: (profileId: string) => Promise<BackupDownloadResult>;
+  restoreBackup: (profileId: string) => Promise<BackupRestoreResult>;
+  fetchUciChanges: (profileId: string) => Promise<DataResult<UciChangesSnapshot>>;
+  revertUciChanges: (profileId: string, config?: string) => Promise<ActionResult>;
+  checkForUpdates: () => Promise<UpdateCheckResult>;
+  openExternalUrl: (url: string) => Promise<void>;
+  ptyStart: (profileId: string, cols: number, rows: number) => Promise<ActionResult>;
+  ptyWrite: (profileId: string, data: string) => void;
+  ptyResize: (profileId: string, cols: number, rows: number) => void;
+  ptyClose: (profileId: string) => void;
+  onPtyData: (callback: (profileId: string, data: string) => void) => () => void;
+  onPtyExit: (callback: (profileId: string) => void) => () => void;
   rebootRouter: (profileId: string) => Promise<ActionResult>;
 }

@@ -7,7 +7,7 @@ import os from 'node:os';
 import type { DiscoveredNeighbor } from '../src/shared/types';
 
 /** Normalizes a MAC such as "a:b:c:d:e:f" or "AA-BB-..." to "AA:BB:CC:DD:EE:FF" (macOS drops leading zeros). */
-function normalizeMac(raw: string): string | null {
+export function normalizeMac(raw: string): string | null {
   const parts = raw.split(/[:-]/);
   if (parts.length !== 6 || parts.some((p) => !/^[0-9a-fA-F]{1,2}$/.test(p))) return null;
   const mac = parts.map((p) => p.padStart(2, '0')).join(':').toUpperCase();
@@ -20,7 +20,7 @@ function normalizeMac(raw: string): string | null {
  *   macOS:   "? (192.168.1.1) at a:b:c:d:e:f on en0 ifscope [ethernet]"
  *   Linux:   "_gateway (192.168.1.1) at aa:bb:cc:dd:ee:ff [ether] on eth0"
  */
-function parseArpOutput(text: string): Map<string, string> {
+export function parseArpOutput(text: string): Map<string, string> {
   const map = new Map<string, string>();
   for (const line of text.split(/\r?\n/)) {
     const match = /(\d+\.\d+\.\d+\.\d+)\)?\s+(?:at\s+)?([0-9a-fA-F]{1,2}(?:[:-][0-9a-fA-F]{1,2}){5})/.exec(line);
@@ -62,7 +62,7 @@ function readArpTable(): Promise<Map<string, string>> {
   });
 }
 
-function isPrivateLanIp(ip: string): boolean {
+export function isPrivateLanIp(ip: string): boolean {
   const parts = ip.split('.').map(Number);
   if (parts.length !== 4 || parts.some((n) => !Number.isInteger(n))) return false;
   if (parts[0] === 10) return true;
@@ -211,18 +211,21 @@ export async function discoverOpenWrtNeighbors(): Promise<DiscoveredNeighbor[]> 
     addCandidate(arpIp, adapter, 2);
   }
 
-  // Sweep the primary active LAN /24 cleanly
-  const primary = activeAdapters[0];
-  if (primary) {
+  // Sweep up to 3 distinct active private LAN /24 subnets (e.g. Ethernet + Wi-Fi)
+  const seenPrefixes = new Set<string>();
+  for (const adapter of activeAdapters) {
+    if (seenPrefixes.has(adapter.prefix)) continue;
+    seenPrefixes.add(adapter.prefix);
+    if (seenPrefixes.size > 3) break;
     for (let i = 1; i <= 254; i += 1) {
-      if (i === primary.selfOctet) continue;
-      addCandidate(`${primary.prefix}.${i}`, primary.name, 3);
+      if (i === adapter.selfOctet) continue;
+      addCandidate(`${adapter.prefix}.${i}`, adapter.name, 3);
     }
   }
 
   const ordered = Array.from(candidateMap.values())
     .sort((a, b) => a.priority - b.priority)
-    .slice(0, 270);
+    .slice(0, 770);
 
   const results: DiscoveredNeighbor[] = [];
   const concurrency = 45;

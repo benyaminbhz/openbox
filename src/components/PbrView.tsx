@@ -15,6 +15,7 @@ export const PbrView: React.FC<PbrViewProps> = ({ profileId }) => {
     name: '',
     enabled: true,
     srcAddr: '',
+    srcPort: '',
     destAddr: '',
     destPort: '',
     proto: '',
@@ -60,6 +61,7 @@ export const PbrView: React.FC<PbrViewProps> = ({ profileId }) => {
         name: '',
         enabled: true,
         srcAddr: '',
+        srcPort: '',
         destAddr: '',
         destPort: '',
         proto: '',
@@ -213,6 +215,7 @@ export const PbrView: React.FC<PbrViewProps> = ({ profileId }) => {
                   </td>
                   <td className="px-4 py-3 font-mono text-[11px] text-slate-500 dark:text-slate-400">
                     {rule.srcAddr || 'any'}
+                    {rule.srcPort ? ` :${rule.srcPort}` : ''}
                   </td>
                   <td className="max-w-[260px] truncate px-4 py-3 font-mono text-[11px]">
                     {rule.destAddr || 'any'}
@@ -233,6 +236,7 @@ export const PbrView: React.FC<PbrViewProps> = ({ profileId }) => {
                             name: rule.name,
                             enabled: rule.enabled,
                             srcAddr: rule.srcAddr ?? '',
+                            srcPort: rule.srcPort ?? '',
                             destAddr: rule.destAddr ?? '',
                             destPort: rule.destPort ?? '',
                             proto: rule.proto ?? '',
@@ -279,17 +283,31 @@ export const PbrView: React.FC<PbrViewProps> = ({ profileId }) => {
               className="w-full rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs outline-none focus:border-sky-500 dark:border-slate-700 dark:bg-slate-950"
             />
           </div>
-          <div>
-            <label className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-300">
-              Source IP / Subnet (optional)
-            </label>
-            <input
-              type="text"
-              value={form.srcAddr ?? ''}
-              onChange={(e) => setForm((p) => ({ ...p, srcAddr: e.target.value }))}
-              placeholder="e.g. 192.168.1.0/24"
-              className="w-full rounded-lg border border-slate-200 bg-white px-3 py-1.5 font-mono text-xs outline-none focus:border-sky-500 dark:border-slate-700 dark:bg-slate-950"
-            />
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            <div>
+              <label className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-300">
+                Source IP / Subnet
+              </label>
+              <input
+                type="text"
+                value={form.srcAddr ?? ''}
+                onChange={(e) => setForm((p) => ({ ...p, srcAddr: e.target.value }))}
+                placeholder="192.168.1.0/24"
+                className="w-full rounded-lg border border-slate-200 bg-white px-3 py-1.5 font-mono text-xs outline-none focus:border-sky-500 dark:border-slate-700 dark:bg-slate-950"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-300">
+                Source Port (optional)
+              </label>
+              <input
+                type="text"
+                value={form.srcPort ?? ''}
+                onChange={(e) => setForm((p) => ({ ...p, srcPort: e.target.value }))}
+                placeholder="8080 or 1000-2000"
+                className="w-full rounded-lg border border-slate-200 bg-white px-3 py-1.5 font-mono text-xs outline-none focus:border-sky-500 dark:border-slate-700 dark:bg-slate-950"
+              />
+            </div>
           </div>
           <div>
             <label className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-300">
@@ -336,6 +354,7 @@ export const PbrView: React.FC<PbrViewProps> = ({ profileId }) => {
                     name: '',
                     enabled: true,
                     srcAddr: '',
+                    srcPort: '',
                     destAddr: '',
                     destPort: '',
                     proto: '',

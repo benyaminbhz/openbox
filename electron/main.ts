@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
@@ -38,6 +38,7 @@ import {
 import { registerCrudHandlers } from './ipc-crud';
 import { SshManager } from './ssh-manager';
 import { ProfileStorage } from './storage';
+import { checkLatestGitHubRelease } from './update-checker';
 
 const storage = new ProfileStorage();
 const sshManager = new SshManager(storage);
@@ -217,6 +218,36 @@ function registerIpcHandlers(getMainWindow: () => BrowserWindow | null): void {
   ipcMain.handle('router:reboot', (_event, profileId: string) =>
     runAction(profileId, ({ ubusCall, shExec }) => rebootRouter(ubusCall, shExec)),
   );
+  ipcMain.handle('app:checkUpdates', () => checkLatestGitHubRelease());
+  ipcMain.handle('app:openExternal', async (_event, url: string) => {
+    if (typeof url === 'string' && url.startsWith('https://github.com/')) {
+      await shell.openExternal(url);
+    }
+  });
+  ipcMain.handle('pty:start', (_event, profileId: string, cols: number, rows: number) =>
+    sshManager.startPty(
+      profileId,
+      cols,
+      rows,
+      (data) => {
+        const win = getMainWindow();
+        if (win && !win.isDestroyed()) win.webContents.send('pty:data', profileId, data);
+      },
+      () => {
+        const win = getMainWindow();
+        if (win && !win.isDestroyed()) win.webContents.send('pty:exit', profileId);
+      },
+    ),
+  );
+  ipcMain.on('pty:write', (_event, profileId: string, data: string) => {
+    sshManager.writePty(profileId, data);
+  });
+  ipcMain.on('pty:resize', (_event, profileId: string, cols: number, rows: number) => {
+    sshManager.resizePty(profileId, cols, rows);
+  });
+  ipcMain.on('pty:close', (_event, profileId: string) => {
+    sshManager.closePty(profileId);
+  });
 }
 
 function isPortOpen(port: number, host = '127.0.0.1', timeoutMs = 250): Promise<boolean> {

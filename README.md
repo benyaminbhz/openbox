@@ -3,7 +3,7 @@
   <h1>OpenBox</h1>
   <p><strong>WinBox-Style Cross-Platform Desktop Manager &amp; LuCI GUI Client for OpenWrt Routers</strong></p>
   <p>
-    <img src="https://img.shields.io/badge/version-1.2.0-0ea5e9?style=flat-square" alt="Version 1.2.0" />
+    <img src="https://img.shields.io/badge/version-1.4.0-0ea5e9?style=flat-square" alt="Version 1.4.0" />
     <img src="https://img.shields.io/badge/license-MIT-10b981?style=flat-square" alt="MIT License" />
     <img src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-6366f1?style=flat-square" alt="Cross-Platform" />
     <img src="https://img.shields.io/badge/OpenWrt-21.02%20--%2025.12%2B-0284c7?style=flat-square" alt="OpenWrt Compatibility" />
@@ -57,14 +57,15 @@
    - Searchable `/etc/init.d` service manager with live running status, autostart toggles (`enable` / `disable`), and safe `start / stop / restart` controls.
 10. **Users & Permissions (RBAC)**
     - WinBox-style multi-user management backed by `/etc/config/rpcd` and custom ACLs (`Full Admin`, `Network & Wi-Fi Operator`, `Read-Only Monitor`), with built-in `root` protection.
-11. **Live System Logs & Command Terminal**
+11. **Live System Logs & Interactive SSH Terminal (`xterm.js`)**
     - Real-time `logread` streaming with topic filters (`Errors & Warnings`, `Network & VPN`, `DNS & DHCP`), search, auto-scroll, and one-click copy.
-    - Built-in command console with history and quick presets working over both Web API and SSH.
-12. **Tools, Packages, Crontab & System Settings**
+    - Full interactive **SSH PTY terminal** powered by `xterm.js` (supports `htop`, `vim`, `tcpdump`, colors, and resize), plus **Command Mode** with history and quick presets over Web API (`ubus`).
+12. **Tools, Packages, Crontab, Backups & UCI Changes**
     - **Diagnostics**: `Ping`, `Traceroute`, and `NSLookup` with optional source interface binding.
     - **Packages**: Auto-detects `apk` (OpenWrt 25.x+) or `opkg`, lists installed packages, runs index updates, and installs or removes packages.
     - **Scheduled Tasks**: Live editor for router `Crontab`.
-    - **System & Backup**: Update hostname & timezone, change `root` password, download a `.tar.gz` configuration backup, or safely reboot.
+    - **System & Backup**: Update hostname & timezone, change `root` password, download **or restore** a `.tar.gz` configuration backup, inspect/revert **pending UCI changes**, or safely reboot.
+    - **Update Notifications**: Non-blocking check against GitHub Releases with a dismissible upgrade banner when a newer version is available.
 
 ---
 
@@ -86,6 +87,7 @@ Typecheck, build, and launch locally:
 
 ```bash
 npm run typecheck
+npm test
 npm run build
 npm start
 ```

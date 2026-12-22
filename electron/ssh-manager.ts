@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { Client, type ConnectConfig } from 'ssh2';
+import { Client, type ClientChannel, type ConnectConfig } from 'ssh2';
 import type {
   ActionResult,
   ActiveConnection,
@@ -69,6 +69,7 @@ function sleep(ms: number): Promise<void> {
 
 export class SshManager {
   private readonly sessions = new Map<string, SessionEntry>();
+  private readonly ptyStreams = new Map<string, ClientChannel>();
 
   constructor(private readonly storage: ProfileStorage) {}
 
@@ -488,6 +489,7 @@ export class SshManager {
   }
 
   disconnect(profileId: string): void {
+    this.closePty(profileId);
     const existing = this.sessions.get(profileId);
     if (!existing) {
       return;
@@ -502,6 +504,81 @@ export class SshManager {
       } catch {
         // ignore
       }
+    }
+  }
+
+  startPty(
+    profileId: string,
+    cols: number,
+    rows: number,
+    onData: (data: string) => void,
+    onExit: () => void,
+  ): Promise<ActionResult> {
+    const entry = this.sessions.get(profileId);
+    if (!entry) {
+      return Promise.resolve({ ok: false, error: 'Router is not connected.' });
+    }
+    if (entry.transport !== 'ssh' || !entry.client) {
+      return Promise.resolve({
+        ok: false,
+        error: 'Interactive PTY requires an SSH connection. Use Command Mode over Web API.',
+      });
+    }
+    this.closePty(profileId);
+    const safeCols = Math.max(20, Math.min(400, Math.floor(cols) || 80));
+    const safeRows = Math.max(5, Math.min(200, Math.floor(rows) || 24));
+
+    return new Promise((resolve) => {
+      entry.client!.shell(
+        { term: 'xterm-256color', cols: safeCols, rows: safeRows },
+        (err, stream) => {
+          if (err) {
+            resolve({ ok: false, error: err.message || 'Failed to open SSH shell.' });
+            return;
+          }
+          this.ptyStreams.set(profileId, stream);
+          stream.on('data', (chunk: Buffer) => onData(chunk.toString('utf8')));
+          stream.stderr.on('data', (chunk: Buffer) => onData(chunk.toString('utf8')));
+          stream.on('close', () => {
+            if (this.ptyStreams.get(profileId) === stream) {
+              this.ptyStreams.delete(profileId);
+            }
+            onExit();
+          });
+          resolve({ ok: true });
+        },
+      );
+    });
+  }
+
+  writePty(profileId: string, data: string): void {
+    const stream = this.ptyStreams.get(profileId);
+    if (stream && !stream.destroyed) {
+      stream.write(data);
+    }
+  }
+
+  resizePty(profileId: string, cols: number, rows: number): void {
+    const stream = this.ptyStreams.get(profileId);
+    if (stream && !stream.destroyed) {
+      const safeCols = Math.max(20, Math.min(400, Math.floor(cols) || 80));
+      const safeRows = Math.max(5, Math.min(200, Math.floor(rows) || 24));
+      try {
+        stream.setWindow(safeRows, safeCols, 0, 0);
+      } catch {
+        // ignore transient resize error
+      }
+    }
+  }
+
+  closePty(profileId: string): void {
+    const stream = this.ptyStreams.get(profileId);
+    if (!stream) return;
+    this.ptyStreams.delete(profileId);
+    try {
+      stream.end();
+    } catch {
+      // ignore
     }
   }
 

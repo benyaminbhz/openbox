@@ -17,8 +17,8 @@ import {
   Wrench,
   X,
 } from 'lucide-react';
-import { APP_SHORT_NAME } from '../shared/brand';
-import type { ActiveConnection, RouterProfile } from '../shared/types';
+import { APP_SHORT_NAME, APP_VERSION } from '../shared/brand';
+import type { ActiveConnection, RouterProfile, UpdateCheckResult } from '../shared/types';
 import { ClientsView } from './ClientsView';
 import { getTagDotClass } from './ConnectionManager';
 import { DashboardView } from './DashboardView';
@@ -76,6 +76,8 @@ interface WorkspaceShellProps {
   activeTabId: string;
   onSelectTab: (tabId: string) => void;
   onDisconnect: (profileId: string) => Promise<void>;
+  updateInfo?: UpdateCheckResult | null;
+  onDismissUpdate?: () => void;
   children: React.ReactNode;
 }
 
@@ -87,6 +89,8 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
   activeTabId,
   onSelectTab,
   onDisconnect,
+  updateInfo,
+  onDismissUpdate,
   children,
 }) => {
   const [activeNav, setActiveNav] = useState<NavSectionId>('dashboard');
@@ -137,6 +141,7 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
           <TerminalView
             profileId={activeConnection.profileId}
             hostname={activeConnection.board?.hostname || activeConnection.profileName}
+            transport={activeConnection.transport}
           />
         );
       case 'tools':
@@ -202,7 +207,7 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
 
         <div className="flex shrink-0 items-center gap-2 pl-3">
           <span className="hidden text-[11px] font-medium text-slate-400 sm:inline">
-            {APP_SHORT_NAME}
+            {APP_SHORT_NAME} v{APP_VERSION}
           </span>
           <button
             type="button"
@@ -214,6 +219,34 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
           </button>
         </div>
       </header>
+
+      {updateInfo?.hasUpdate && (
+        <div className="flex items-center justify-between gap-3 border-b border-sky-500/30 bg-sky-500/10 px-4 py-1.5 text-xs text-sky-800 dark:text-sky-200">
+          <span>
+            New version available: <strong className="font-mono">v{updateInfo.latestVersion}</strong>{' '}
+            (current: <span className="font-mono">v{updateInfo.currentVersion}</span>)
+          </span>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => void window.openwrtApi.openExternalUrl(updateInfo.releaseUrl)}
+              className="rounded-md bg-sky-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-sky-500"
+            >
+              Download Release
+            </button>
+            {onDismissUpdate && (
+              <button
+                type="button"
+                onClick={onDismissUpdate}
+                className="rounded p-0.5 text-sky-700 hover:bg-sky-500/20 dark:text-sky-300"
+                title="Dismiss"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            )}
+          </div>
+        </div>
+      )}
 
       <div className="flex flex-1 overflow-hidden">
         {activeConnection && (

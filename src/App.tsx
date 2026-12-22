@@ -1,7 +1,12 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { ConnectionManager } from './components/ConnectionManager';
 import { WorkspaceShell } from './components/WorkspaceShell';
-import type { ActiveConnection, ConnectionResult, RouterProfile } from './shared/types';
+import type {
+  ActiveConnection,
+  ConnectionResult,
+  RouterProfile,
+  UpdateCheckResult,
+} from './shared/types';
 
 const THEME_STORAGE_KEY = 'openbox-theme';
 const LEGACY_THEME_STORAGE_KEY = 'openwrt-desktop-theme';
@@ -15,6 +20,7 @@ export const App: React.FC = () => {
   const [profiles, setProfiles] = useState<RouterProfile[]>([]);
   const [connections, setConnections] = useState<ActiveConnection[]>([]);
   const [activeTabId, setActiveTabId] = useState<string>('routers');
+  const [updateInfo, setUpdateInfo] = useState<UpdateCheckResult | null>(null);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -39,6 +45,9 @@ export const App: React.FC = () => {
   useEffect(() => {
     void refreshProfiles();
     void refreshConnections();
+    void window.openwrtApi.checkForUpdates().then((res) => {
+      if (res.hasUpdate) setUpdateInfo(res);
+    });
   }, [refreshProfiles, refreshConnections]);
 
   const handleConnected = useCallback(
@@ -70,6 +79,8 @@ export const App: React.FC = () => {
       activeTabId={activeTabId}
       onSelectTab={setActiveTabId}
       onDisconnect={handleDisconnect}
+      updateInfo={updateInfo}
+      onDismissUpdate={() => setUpdateInfo(null)}
     >
       <ConnectionManager
         profiles={profiles}

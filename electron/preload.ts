@@ -133,6 +133,32 @@ const api: OpenWrtApi = {
   saveCrontab: (profileId: string, content: string) =>
     ipcRenderer.invoke('router:saveCrontab', profileId, content),
   downloadBackup: (profileId: string) => ipcRenderer.invoke('router:backup', profileId),
+  restoreBackup: (profileId: string) => ipcRenderer.invoke('router:backupRestore', profileId),
+  fetchUciChanges: (profileId: string) => ipcRenderer.invoke('router:uciChanges', profileId),
+  revertUciChanges: (profileId: string, config?: string) =>
+    ipcRenderer.invoke('router:uciRevert', profileId, config),
+  checkForUpdates: () => ipcRenderer.invoke('app:checkUpdates'),
+  openExternalUrl: (url: string) => ipcRenderer.invoke('app:openExternal', url),
+  ptyStart: (profileId: string, cols: number, rows: number) =>
+    ipcRenderer.invoke('pty:start', profileId, cols, rows),
+  ptyWrite: (profileId: string, data: string) => ipcRenderer.send('pty:write', profileId, data),
+  ptyResize: (profileId: string, cols: number, rows: number) =>
+    ipcRenderer.send('pty:resize', profileId, cols, rows),
+  ptyClose: (profileId: string) => ipcRenderer.send('pty:close', profileId),
+  onPtyData: (callback: (profileId: string, data: string) => void) => {
+    const listener = (_event: Electron.IpcRendererEvent, profileId: string, data: string): void => {
+      callback(profileId, data);
+    };
+    ipcRenderer.on('pty:data', listener);
+    return () => ipcRenderer.removeListener('pty:data', listener);
+  },
+  onPtyExit: (callback: (profileId: string) => void) => {
+    const listener = (_event: Electron.IpcRendererEvent, profileId: string): void => {
+      callback(profileId);
+    };
+    ipcRenderer.on('pty:exit', listener);
+    return () => ipcRenderer.removeListener('pty:exit', listener);
+  },
   rebootRouter: (profileId: string) => ipcRenderer.invoke('router:reboot', profileId),
 };
 

@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import type {
   ActionResult,
   BackupDownloadResult,
+  BackupRestoreResult,
   CommandExecResult,
   DiagToolType,
   InitServiceInfo,
@@ -12,6 +13,7 @@ import type {
   RouterUserRole,
   ServiceActionType,
   SystemSettingsSnapshot,
+  UciChangesSnapshot,
 } from '../src/shared/types';
 import type { ShellExecutor, UbusCaller } from './router-collectors';
 
@@ -354,6 +356,111 @@ export async function createBackupArchive(
   const buffer = Buffer.from(b64Clean, 'base64');
   fs.writeFileSync(savePick.filePath, buffer);
   return { ok: true, savedPath: savePick.filePath, sizeBytes: buffer.length };
+}
+
+export async function restoreBackupArchive(shExec: ShellExecutor): Promise<BackupRestoreResult> {
+  const openPick = await dialog.showOpenDialog({
+    title: 'Select OpenWrt Backup Archive to Restore',
+    properties: ['openFile'],
+    filters: [{ name: 'OpenWrt Backup Archive', extensions: ['tar.gz', 'gz'] }],
+  });
+  if (openPick.canceled || openPick.filePaths.length === 0) {
+    return { ok: false, canceled: true };
+  }
+
+  const filePath = openPick.filePaths[0];
+  let buffer: Buffer;
+  try {
+    buffer = fs.readFileSync(filePath);
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : 'Failed to read backup file.' };
+  }
+
+  if (buffer.length === 0) {
+    return { ok: false, error: 'Selected backup archive is empty.' };
+  }
+  if (buffer.length > 5 * 1024 * 1024) {
+    return { ok: false, error: 'Backup archive exceeds the 5 MB safety limit.' };
+  }
+
+  const b64 = buffer.toString('base64');
+  const chunkSize = 32 * 1024;
+  const initRes = await shExec('rm -f /tmp/openbox-restore.b64 /tmp/openbox-restore.tar.gz', 8000);
+  if (initRes.code !== 0) {
+    return { ok: false, error: initRes.stderr.trim() || 'Failed to prepare temp files on router.' };
+  }
+
+  for (let offset = 0; offset < b64.length; offset += chunkSize) {
+    const chunk = b64.slice(offset, offset + chunkSize);
+    const writeRes = await shExec(`printf '%s' '${chunk}' >> /tmp/openbox-restore.b64`, 15000);
+    if (writeRes.code !== 0) {
+      await shExec('rm -f /tmp/openbox-restore.b64 /tmp/openbox-restore.tar.gz', 5000);
+      return { ok: false, error: writeRes.stderr.trim() || 'Failed while uploading backup chunk.' };
+    }
+  }
+
+  const applyCmd = [
+    `(${SH_B64_DEC}) < /tmp/openbox-restore.b64 > /tmp/openbox-restore.tar.gz`,
+    'tar -tzf /tmp/openbox-restore.tar.gz >/dev/null 2>&1',
+    'sysupgrade -r /tmp/openbox-restore.tar.gz',
+  ].join(' && ');
+  const applyRes = await shExec(applyCmd, 30000);
+  await shExec('rm -f /tmp/openbox-restore.b64 /tmp/openbox-restore.tar.gz', 5000);
+
+  if (applyRes.code !== 0) {
+    return {
+      ok: false,
+      error:
+        applyRes.stderr.trim() ||
+        'Backup validation or restore failed. Confirm the file is a valid OpenWrt .tar.gz archive.',
+    };
+  }
+  return { ok: true, restoredPath: filePath, sizeBytes: buffer.length };
+}
+
+export async function collectUciChanges(shExec: ShellExecutor): Promise<UciChangesSnapshot> {
+  const res = await shExec('uci changes 2>/dev/null || true', 8000);
+  const lines = res.stdout
+    .split(/\r?\n/)
+    .map((line) => line.trimEnd())
+    .filter(Boolean);
+  const configSet = new Set<string>();
+  for (const line of lines) {
+    const match = /^[-+]?\s*([a-zA-Z0-9_-]+)\./.exec(line);
+    if (match) configSet.add(match[1]);
+  }
+  return {
+    raw: lines.join('\n'),
+    lines,
+    configs: Array.from(configSet).sort(),
+  };
+}
+
+export async function revertUciChanges(
+  shExec: ShellExecutor,
+  config?: string,
+): Promise<ActionResult> {
+  if (config) {
+    if (!safeName(config) || config.startsWith('-')) {
+      return { ok: false, error: 'Invalid UCI config name.' };
+    }
+    const res = await shExec(`uci revert '${config}'`, 8000);
+    return res.code === 0
+      ? { ok: true }
+      : { ok: false, error: res.stderr.trim() || `Failed to revert ${config}.` };
+  }
+  const snap = await collectUciChanges(shExec);
+  if (snap.configs.length === 0) {
+    return { ok: true };
+  }
+  for (const cfg of snap.configs) {
+    if (!safeName(cfg) || cfg.startsWith('-')) continue;
+    const res = await shExec(`uci revert '${cfg}'`, 8000);
+    if (res.code !== 0) {
+      return { ok: false, error: res.stderr.trim() || `Failed to revert ${cfg}.` };
+    }
+  }
+  return { ok: true };
 }
 
 export async function rebootRouter(ubusCall: UbusCaller, shExec: ShellExecutor): Promise<ActionResult> {

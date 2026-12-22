@@ -45,6 +45,9 @@ import {
   changeRootPassword,
   collectPackages,
   collectSystemSettings,
+  collectUciChanges,
+  restoreBackupArchive,
+  revertUciChanges,
   runPackageAction,
   saveCrontab,
   saveSystemSettings,
@@ -212,5 +215,22 @@ export function registerCrudHandlers(
   );
   ipcMain.handle('router:saveCrontab', (_e, id: string, content: string) =>
     runAction(id, ({ shExec }) => saveCrontab(shExec, content)),
+  );
+  ipcMain.handle('router:backupRestore', async (_e, id: string) => {
+    try {
+      const { shExec } = sshManager.getTransportContext(id);
+      return await restoreBackupArchive(shExec);
+    } catch (err) {
+      return {
+        ok: false,
+        error: err instanceof Error ? err.message : 'Backup restore failed.',
+      };
+    }
+  });
+  ipcMain.handle('router:uciChanges', (_e, id: string) =>
+    runData(id, ({ shExec }) => collectUciChanges(shExec)),
+  );
+  ipcMain.handle('router:uciRevert', (_e, id: string, config?: string) =>
+    runAction(id, ({ shExec }) => revertUciChanges(shExec, config)),
   );
 }
