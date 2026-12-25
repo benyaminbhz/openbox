@@ -12,6 +12,7 @@ import {
   Wifi,
 } from 'lucide-react';
 import type { WifiNetworkInfo, WifiRadioUpdateInput, WifiSnapshot } from '../shared/types';
+import { useFeedback } from './FeedbackContext';
 
 interface WirelessViewProps {
   profileId: string;
@@ -26,6 +27,7 @@ const ENCRYPTION_OPTIONS = [
 ];
 
 export const WirelessView: React.FC<WirelessViewProps> = ({ profileId }) => {
+  const { confirm, notify } = useFeedback();
   const [data, setData] = useState<WifiSnapshot | null>(null);
   const [loading, setLoading] = useState(false);
   const [busyRadio, setBusyRadio] = useState<string | null>(null);
@@ -125,6 +127,7 @@ export const WirelessView: React.FC<WirelessViewProps> = ({ profileId }) => {
       }
       setEditing(null);
       setCreating(false);
+      notify('success', 'Wireless network applied.');
       await loadWifi();
     } finally {
       setSaving(false);
@@ -143,6 +146,7 @@ export const WirelessView: React.FC<WirelessViewProps> = ({ profileId }) => {
         return;
       }
       setRadioForm(null);
+      notify('success', 'Radio configuration applied.');
       await loadWifi();
     } finally {
       setSaving(false);
@@ -343,6 +347,28 @@ export const WirelessView: React.FC<WirelessViewProps> = ({ profileId }) => {
               <div className="flex items-center gap-1.5">
                 <button
                   type="button"
+                  onClick={async () => {
+                    setError(null);
+                    const res = await window.openwrtApi.updateWifi(profileId, {
+                      section: net.section,
+                      ssid: net.ssid,
+                      encryption: net.encryption,
+                      hidden: net.hidden,
+                      disabled: !net.disabled,
+                    });
+                    if (!res.ok) {
+                      setError(res.error ?? 'Failed to toggle SSID.');
+                      return;
+                    }
+                    notify('success', `${net.disabled ? 'Enabled' : 'Disabled'} SSID "${net.ssid}".`);
+                    await loadWifi();
+                  }}
+                  className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                >
+                  {net.disabled ? 'Enable' : 'Disable'}
+                </button>
+                <button
+                  type="button"
                   onClick={() => startEdit(net)}
                   className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
                 >
@@ -350,11 +376,22 @@ export const WirelessView: React.FC<WirelessViewProps> = ({ profileId }) => {
                 </button>
                 <button
                   type="button"
-                  onClick={() =>
-                    void window.openwrtApi
-                      .deleteWifi(profileId, net.section)
-                      .then(() => loadWifi())
-                  }
+                  onClick={async () => {
+                    const ok = await confirm({
+                      title: `Delete SSID "${net.ssid}"?`,
+                      message: `Permanently delete wireless network "${net.ssid}" on ${net.device}?`,
+                      confirmLabel: 'Delete SSID',
+                    });
+                    if (!ok) return;
+                    setError(null);
+                    const res = await window.openwrtApi.deleteWifi(profileId, net.section);
+                    if (!res.ok) {
+                      setError(res.error ?? 'Failed to delete SSID.');
+                      return;
+                    }
+                    notify('success', `Deleted SSID "${net.ssid}".`);
+                    await loadWifi();
+                  }}
                   className="rounded-lg border border-slate-200 p-1.5 text-slate-500 hover:bg-rose-50 hover:text-rose-600 dark:border-slate-700 dark:hover:bg-rose-950/40"
                   title="Delete SSID"
                 >

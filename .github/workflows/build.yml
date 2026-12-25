@@ -17,11 +17,12 @@ jobs:
         include:
           - os: windows-latest
             script: dist:win
-          - os: macos-latest
+          - os: macos-14
             script: dist:mac
           - os: ubuntu-latest
             script: dist:linux
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
 

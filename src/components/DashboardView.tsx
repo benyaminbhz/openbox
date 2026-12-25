@@ -10,17 +10,22 @@ import {
   Pause,
   Play,
   RefreshCw,
+  RotateCw,
   Server,
   Unplug,
 } from 'lucide-react';
 import { formatBitrate, formatBytes, formatMemoryMb, formatUptime } from '../shared/format';
 import type { ActiveConnection, DashboardSnapshot, TagColor } from '../shared/types';
 import { getTagDotClass } from './ConnectionManager';
+import type { NavSectionId } from './WorkspaceShell';
 
 interface DashboardViewProps {
   connection: ActiveConnection;
   tagColor?: TagColor;
   onDisconnect: (profileId: string) => Promise<void>;
+  onReconnect?: () => Promise<void>;
+  onConnectionError?: () => void;
+  onNavigate?: (section: NavSectionId) => void;
 }
 
 interface TelemetryPoint {
@@ -115,52 +120,85 @@ const SparklineChart: React.FC<{
   );
 };
 
+function computeAppMemUsed(board?: DashboardSnapshot['board']): {
+  used: number;
+  cache: number;
+  pct: number;
+} {
+  const total = board?.memTotal ?? 0;
+  if (!board || total <= 0) return { used: 0, cache: 0, pct: 0 };
+  const cache = (board.memBuffered ?? 0) + (board.memCached ?? 0);
+  const avail =
+    board.memAvailable !== undefined && board.memAvailable > 0
+      ? board.memAvailable
+      : board.memFree + cache;
+  const used = Math.max(0, Math.min(total, total - avail));
+  const pct = Math.min(100, Math.round((used / total) * 100));
+  return { used, cache, pct };
+}
+
 export const DashboardView: React.FC<DashboardViewProps> = ({
   connection,
   tagColor,
   onDisconnect,
+  onReconnect,
+  onConnectionError,
+  onNavigate,
 }) => {
   const [snapshot, setSnapshot] = useState<DashboardSnapshot | null>(null);
   const [history, setHistory] = useState<TelemetryPoint[]>([]);
+  const [selectedDevice, setSelectedDevice] = useState<string>('auto');
   const [autoRefresh, setAutoRefresh] = useState(true);
   const [loading, setLoading] = useState(false);
+  const [reconnecting, setReconnecting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const prevSampleRef = useRef<{ ts: number; rx: number; tx: number } | null>(null);
+  const prevSampleRef = useRef<{ device: string; ts: number; rx: number; tx: number } | null>(null);
+  const inFlightRef = useRef(false);
 
   const loadSnapshot = useCallback(async () => {
+    if (inFlightRef.current) return;
+    inFlightRef.current = true;
     setLoading(true);
     try {
       const res = await window.openwrtApi.fetchDashboard(connection.profileId);
       if (!res.ok) {
         setError(res.error);
+        onConnectionError?.();
         return;
       }
       setError(null);
       const snap = res.data;
       setSnapshot(snap);
 
+      const chosenDev =
+        selectedDevice !== 'auto'
+          ? snap.primaryDevices.find((d) => d.name === selectedDevice)
+          : undefined;
+      const counterKey = chosenDev ? chosenDev.name : 'auto';
+      const curRx = chosenDev ? chosenDev.rxBytes : snap.totalRxBytes;
+      const curTx = chosenDev ? chosenDev.txBytes : snap.totalTxBytes;
+
       const prev = prevSampleRef.current;
       let rxRate = 0;
       let txRate = 0;
-      if (prev) {
+      if (prev && prev.device === counterKey) {
         const dtSec = (snap.timestamp - prev.ts) / 1000;
         if (dtSec > 0.2) {
-          const dRx = snap.totalRxBytes - prev.rx;
-          const dTx = snap.totalTxBytes - prev.tx;
+          const dRx = curRx - prev.rx;
+          const dTx = curTx - prev.tx;
           rxRate = dRx >= 0 ? dRx / dtSec : 0;
           txRate = dTx >= 0 ? dTx / dtSec : 0;
         }
       }
       prevSampleRef.current = {
+        device: counterKey,
         ts: snap.timestamp,
-        rx: snap.totalRxBytes,
-        tx: snap.totalTxBytes,
+        rx: curRx,
+        tx: curTx,
       };
 
-      const memTotal = snap.board.memTotal || 0;
-      const memUsed = memTotal > 0 ? Math.max(0, memTotal - snap.board.memFree) : 0;
-      const memPct = memTotal > 0 ? Math.round((memUsed / memTotal) * 100) : 0;
+      const { pct: memPct } = computeAppMemUsed(snap.board);
 
       setHistory((prevHist) =>
         [
@@ -175,16 +213,19 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         ].slice(-MAX_HISTORY),
       );
     } finally {
+      inFlightRef.current = false;
       setLoading(false);
     }
-  }, [connection.profileId]);
+  }, [connection.profileId, onConnectionError, selectedDevice]);
 
   useEffect(() => {
     prevSampleRef.current = null;
     setHistory([]);
     setSnapshot(null);
+    setSelectedDevice('auto');
     void loadSnapshot();
-  }, [loadSnapshot]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [connection.profileId]);
 
   useEffect(() => {
     if (!autoRefresh) return;
@@ -194,18 +235,31 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     return () => clearInterval(timer);
   }, [autoRefresh, loadSnapshot]);
 
+  const handleSelectTrafficDevice = (deviceName: string): void => {
+    const next = selectedDevice === deviceName ? 'auto' : deviceName;
+    prevSampleRef.current = null;
+    setHistory((prev) => prev.map((p) => ({ ...p, rxRate: 0, txRate: 0 })));
+    setSelectedDevice(next);
+  };
+
   const board = snapshot?.board ?? connection.board;
   const latest = history[history.length - 1];
 
   const memTotal = board?.memTotal ?? 0;
-  const memUsed = memTotal > 0 && board ? Math.max(0, memTotal - board.memFree) : 0;
-  const memPct = memTotal > 0 ? Math.min(100, Math.round((memUsed / memTotal) * 100)) : 0;
+  const { used: memUsed, cache: memCache, pct: memPct } = computeAppMemUsed(board);
 
   const rootTotal = board?.rootTotalBytes ?? 0;
   const rootUsed = board?.rootUsedBytes ?? 0;
   const rootPct = rootTotal > 0 ? Math.min(100, Math.round((rootUsed / rootTotal) * 100)) : 0;
 
   const wan = snapshot?.wanInterface;
+  const activeDev =
+    selectedDevice !== 'auto'
+      ? snapshot?.primaryDevices.find((d) => d.name === selectedDevice)
+      : undefined;
+  const chartLabel = activeDev ? activeDev.name : wan?.name ?? 'WAN';
+  const chartTotalRx = activeDev ? activeDev.rxBytes : snapshot?.totalRxBytes ?? 0;
+  const chartTotalTx = activeDev ? activeDev.txBytes : snapshot?.totalTxBytes ?? 0;
 
   const rxSeries = useMemo(() => history.map((h) => h.rxRate), [history]);
   const txSeries = useMemo(() => history.map((h) => h.txRate), [history]);
@@ -220,8 +274,18 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             <h1 className="text-lg font-semibold tracking-tight">
               {board?.hostname || connection.profileName}
             </h1>
-            <span className="rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-[11px] font-medium text-emerald-600 dark:text-emerald-400">
-              {connection.transport === 'ubus' ? 'Web API Connected' : 'SSH Connected'}
+            <span
+              className={`rounded-full px-2.5 py-0.5 text-[11px] font-medium ${
+                error
+                  ? 'bg-amber-500/15 text-amber-600 dark:text-amber-400'
+                  : 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+              }`}
+            >
+              {error
+                ? 'Connection Interrupted'
+                : connection.transport === 'ubus'
+                  ? 'Web API Connected'
+                  : 'SSH Connected'}
             </span>
           </div>
           <p className="mt-0.5 font-mono text-xs text-slate-500 dark:text-slate-400">
@@ -263,8 +327,24 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       </div>
 
       {error && (
-        <div className="mb-4 rounded-xl border border-rose-500/30 bg-rose-500/10 p-3 text-xs text-rose-700 dark:text-rose-300">
-          {error}
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-500/30 bg-rose-500/10 p-3 text-xs text-rose-700 dark:text-rose-300">
+          <span>{error}</span>
+          {onReconnect && (
+            <button
+              type="button"
+              disabled={reconnecting}
+              onClick={() => {
+                setReconnecting(true);
+                void onReconnect()
+                  .then(() => loadSnapshot())
+                  .finally(() => setReconnecting(false));
+              }}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-rose-600 px-3 py-1.5 font-semibold text-white hover:bg-rose-500 disabled:opacity-60"
+            >
+              <RotateCw className={`h-3.5 w-3.5 ${reconnecting ? 'animate-spin' : ''}`} />
+              {reconnecting ? 'Reconnecting...' : 'Reconnect Now'}
+            </button>
+          )}
         </div>
       )}
 
@@ -273,9 +353,20 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         <div className="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900/70">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <div>
-              <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
-                Live Traffic ({wan?.name ?? 'WAN'})
-              </p>
+              <div className="flex items-center gap-2">
+                <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
+                  Live Traffic (<span className="font-mono">{chartLabel}</span>)
+                </p>
+                {selectedDevice !== 'auto' && (
+                  <button
+                    type="button"
+                    onClick={() => handleSelectTrafficDevice('auto')}
+                    className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300"
+                  >
+                    Reset to WAN
+                  </button>
+                )}
+              </div>
               <div className="mt-1 flex items-center gap-4 text-sm font-semibold">
                 <span className="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400">
                   <ArrowDownRight className="h-4 w-4" />
@@ -288,8 +379,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               </div>
             </div>
             <div className="text-right font-mono text-[11px] text-slate-500 dark:text-slate-400">
-              <div>Total Rx: {formatBytes(snapshot?.totalRxBytes ?? 0)}</div>
-              <div>Total Tx: {formatBytes(snapshot?.totalTxBytes ?? 0)}</div>
+              <div>Total Rx: {formatBytes(chartTotalRx)}</div>
+              <div>Total Tx: {formatBytes(chartTotalTx)}</div>
             </div>
           </div>
           <SparklineChart
@@ -314,7 +405,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <div>
               <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
-                Memory & Load History
+                Application Memory & Load History
               </p>
               <div className="mt-1 flex items-center gap-4 text-sm font-semibold">
                 <span className="text-violet-600 dark:text-violet-400">RAM {memPct}%</span>
@@ -341,7 +432,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
       {/* System Summary Cards */}
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
-        <div className="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900/70">
+        <div
+          onClick={() => onNavigate?.('tools')}
+          className="cursor-pointer rounded-xl border border-slate-200 bg-white p-4 transition hover:border-sky-400 dark:border-slate-800 dark:bg-slate-900/70 dark:hover:border-sky-700"
+          title="Open System & Backup settings"
+        >
           <div className="mb-2 flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
             <span>Device & Release</span>
             <Server className="h-4 w-4 text-sky-500" />
@@ -352,7 +447,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </p>
         </div>
 
-        <div className="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900/70">
+        <div
+          onClick={() => onNavigate?.('interfaces')}
+          className="cursor-pointer rounded-xl border border-slate-200 bg-white p-4 transition hover:border-emerald-400 dark:border-slate-800 dark:bg-slate-900/70 dark:hover:border-emerald-700"
+          title="Open Interfaces & Routes"
+        >
           <div className="mb-2 flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
             <span>WAN Uplink</span>
             <Globe className="h-4 w-4 text-emerald-500" />
@@ -365,7 +464,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </p>
         </div>
 
-        <div className="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900/70">
+        <div
+          onClick={() => onNavigate?.('logs')}
+          className="cursor-pointer rounded-xl border border-slate-200 bg-white p-4 transition hover:border-amber-400 dark:border-slate-800 dark:bg-slate-900/70 dark:hover:border-amber-700"
+          title="Open Live System Logs"
+        >
           <div className="mb-2 flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
             <span>Kernel & Uptime</span>
             <Clock className="h-4 w-4 text-amber-500" />
@@ -384,7 +487,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           <div className="space-y-2">
             <div>
               <div className="flex justify-between text-xs">
-                <span>RAM</span>
+                <span title={memCache > 0 ? `Buffered/Cached: ${formatMemoryMb(memCache)}` : undefined}>
+                  RAM {memCache > 0 ? `(+${formatMemoryMb(memCache)} cache)` : ''}
+                </span>
                 <span className="font-mono">
                   {formatMemoryMb(memUsed)} / {formatMemoryMb(memTotal)}
                 </span>
@@ -402,7 +507,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   </span>
                 </div>
                 <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-slate-800">
-                  <div className="h-full rounded-full bg-sky-500" style={{ width: `${rootPct}%` }} />
+                  <div
+                    className={`h-full rounded-full ${rootPct > 85 ? 'bg-rose-500' : 'bg-sky-500'}`}
+                    style={{ width: `${rootPct}%` }}
+                  />
                 </div>
               </div>
             )}
@@ -413,33 +521,45 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       {/* Active Network Devices */}
       {snapshot && snapshot.primaryDevices.length > 0 && (
         <div className="mt-4 rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900/70">
-          <div className="mb-3 flex items-center justify-between">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <h2 className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
               <Activity className="h-3.5 w-3.5 text-sky-500" />
               Active Network Devices
             </h2>
+            <span className="text-[11px] text-slate-400">
+              Click any device to monitor its live Rx/Tx chart
+            </span>
           </div>
           <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-            {snapshot.primaryDevices.map((dev) => (
-              <div
-                key={dev.name}
-                className="flex items-center justify-between rounded-lg border border-slate-200/80 bg-slate-50 px-3 py-2 text-xs dark:border-slate-800 dark:bg-slate-950/60"
-              >
-                <div className="min-w-0">
-                  <div className="flex items-center gap-1.5">
-                    <span className="h-2 w-2 rounded-full bg-emerald-500" />
-                    <span className="truncate font-mono font-semibold">{dev.name}</span>
+            {snapshot.primaryDevices.map((dev) => {
+              const isSelected = selectedDevice === dev.name;
+              return (
+                <button
+                  key={dev.name}
+                  type="button"
+                  onClick={() => handleSelectTrafficDevice(dev.name)}
+                  className={`flex items-center justify-between rounded-lg border px-3 py-2 text-left text-xs transition ${
+                    isSelected
+                      ? 'border-sky-500 bg-sky-500/10 ring-1 ring-sky-500/40'
+                      : 'border-slate-200/80 bg-slate-50 hover:border-sky-400 dark:border-slate-800 dark:bg-slate-950/60 dark:hover:border-sky-700'
+                  }`}
+                >
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5">
+                      <span className="h-2 w-2 rounded-full bg-emerald-500" />
+                      <span className="truncate font-mono font-semibold">{dev.name}</span>
+                    </div>
+                    <div className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                      {dev.speed || dev.type || 'link up'}
+                    </div>
                   </div>
-                  <div className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
-                    {dev.speed || dev.type || 'link up'}
+                  <div className="text-right font-mono text-[11px] text-slate-500 dark:text-slate-400">
+                    <div>↓ {formatBytes(dev.rxBytes)}</div>
+                    <div>↑ {formatBytes(dev.txBytes)}</div>
                   </div>
-                </div>
-                <div className="text-right font-mono text-[11px] text-slate-500 dark:text-slate-400">
-                  <div>↓ {formatBytes(dev.rxBytes)}</div>
-                  <div>↑ {formatBytes(dev.txBytes)}</div>
-                </div>
-              </div>
-            ))}
+                </button>
+              );
+            })}
           </div>
         </div>
       )}

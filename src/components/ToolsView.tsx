@@ -5,6 +5,8 @@ import {
   CheckCircle2,
   Clock,
   Download,
+  Eye,
+  EyeOff,
   Package,
   Play,
   RefreshCw,
@@ -18,13 +20,16 @@ import {
 } from 'lucide-react';
 import { formatBytes } from '../shared/format';
 import type { DiagToolType, PackageManagerSnapshot, UciChangesSnapshot } from '../shared/types';
+import { useFeedback } from './FeedbackContext';
 
 interface ToolsViewProps {
   profileId: string;
 }
 
 export const ToolsView: React.FC<ToolsViewProps> = ({ profileId }) => {
+  const { confirm, notify } = useFeedback();
   const [subTab, setSubTab] = useState<'diag' | 'packages' | 'cron' | 'system'>('diag');
+  const [scriptKind, setScriptKind] = useState<'cron' | 'startup'>('cron');
   const [tool, setTool] = useState<DiagToolType>('ping');
   const [target, setTarget] = useState('1.1.1.1');
   const [sourceIface, setSourceIface] = useState('');
@@ -41,7 +46,10 @@ export const ToolsView: React.FC<ToolsViewProps> = ({ profileId }) => {
   const [hostname, setHostname] = useState('');
   const [zonename, setZonename] = useState('');
   const [crontab, setCrontab] = useState('');
+  const [rcLocal, setRcLocal] = useState('');
   const [newRootPw, setNewRootPw] = useState('');
+  const [confirmRootPw, setConfirmRootPw] = useState('');
+  const [showRootPw, setShowRootPw] = useState(false);
 
   const [backupBusy, setBackupBusy] = useState(false);
   const [restoreBusy, setRestoreBusy] = useState(false);
@@ -64,6 +72,7 @@ export const ToolsView: React.FC<ToolsViewProps> = ({ profileId }) => {
       setHostname(sysRes.data.hostname);
       setZonename(sysRes.data.zonename);
       setCrontab(sysRes.data.crontab);
+      setRcLocal(sysRes.data.rcLocal ?? '');
     }
   }, [profileId]);
 
@@ -112,6 +121,15 @@ export const ToolsView: React.FC<ToolsViewProps> = ({ profileId }) => {
     action: 'update' | 'install' | 'remove',
     name?: string,
   ): Promise<void> => {
+    if (action === 'remove' && name) {
+      const ok = await confirm({
+        title: `Remove package "${name}"?`,
+        message: `Uninstall "${name}" from this router? Removing core system or network packages may break remote management.`,
+        confirmLabel: 'Remove Package',
+        tone: 'danger',
+      });
+      if (!ok) return;
+    }
     setPkgBusy(true);
     setError(null);
     try {
@@ -161,6 +179,14 @@ export const ToolsView: React.FC<ToolsViewProps> = ({ profileId }) => {
   };
 
   const handleRestoreBackup = async (): Promise<void> => {
+    const ok = await confirm({
+      title: 'Restore configuration backup?',
+      message:
+        'Uploading a .tar.gz backup archive overwrites current OpenWrt /etc configurations. Make sure the archive matches this router model.',
+      confirmLabel: 'Choose Backup & Restore',
+      tone: 'warning',
+    });
+    if (!ok) return;
     setRestoreBusy(true);
     setNotice(null);
     setError(null);
@@ -181,6 +207,13 @@ export const ToolsView: React.FC<ToolsViewProps> = ({ profileId }) => {
   };
 
   const handleRevertUci = async (config?: string): Promise<void> => {
+    const ok = await confirm({
+      title: config ? `Revert uncommitted changes in "${config}"?` : 'Revert all uncommitted UCI changes?',
+      message: 'Staged edits that have not been committed yet will be discarded.',
+      confirmLabel: 'Revert Changes',
+      tone: 'warning',
+    });
+    if (!ok) return;
     setUciBusy(true);
     setNotice(null);
     setError(null);
@@ -212,7 +245,7 @@ export const ToolsView: React.FC<ToolsViewProps> = ({ profileId }) => {
             [
               { id: 'diag', label: 'Diagnostics', icon: Activity },
               { id: 'packages', label: 'Packages', icon: Package },
-              { id: 'cron', label: 'Scheduled Tasks', icon: Clock },
+              { id: 'cron', label: 'Cron & Startup', icon: Clock },
               { id: 'system', label: 'System & Backup', icon: Settings },
             ] as const
           ).map((item) => (
@@ -375,30 +408,93 @@ export const ToolsView: React.FC<ToolsViewProps> = ({ profileId }) => {
 
       {subTab === 'cron' && (
         <div className="flex flex-1 flex-col gap-3 rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900/70">
-          <div className="flex items-center justify-between">
-            <p className="text-xs text-slate-500">
-              Edit <span className="font-mono">/etc/crontabs/root</span> scheduled jobs and restart cron.
-            </p>
-            <button
-              type="button"
-              onClick={() =>
-                void window.openwrtApi.saveCrontab(profileId, crontab).then((r) => {
-                  if (r.ok) setNotice('Crontab saved and cron restarted.');
-                  else setError(r.error ?? 'Failed to save crontab.');
-                })
-              }
-              className="inline-flex items-center gap-1.5 rounded-lg bg-sky-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-sky-500"
-            >
-              <Save className="h-3.5 w-3.5" />
-              Save & Restart Cron
-            </button>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5">
+              <div className="flex rounded-lg border border-slate-200 bg-slate-100 p-0.5 dark:border-slate-700 dark:bg-slate-900">
+                <button
+                  type="button"
+                  onClick={() => setScriptKind('cron')}
+                  className={`rounded-md px-2.5 py-1 text-xs font-medium ${
+                    scriptKind === 'cron'
+                      ? 'bg-white text-slate-900 shadow-sm dark:bg-slate-800 dark:text-white'
+                      : 'text-slate-500 dark:text-slate-400'
+                  }`}
+                >
+                  Crontab
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setScriptKind('startup')}
+                  className={`rounded-md px-2.5 py-1 text-xs font-medium ${
+                    scriptKind === 'startup'
+                      ? 'bg-white text-slate-900 shadow-sm dark:bg-slate-800 dark:text-white'
+                      : 'text-slate-500 dark:text-slate-400'
+                  }`}
+                >
+                  Startup (rc.local)
+                </button>
+              </div>
+              <p className="text-xs text-slate-500">
+                {scriptKind === 'cron' ? (
+                  <>
+                    Edit <span className="font-mono">/etc/crontabs/root</span> scheduled jobs.
+                  </>
+                ) : (
+                  <>
+                    Edit <span className="font-mono">/etc/rc.local</span> commands executed at boot.
+                  </>
+                )}
+              </p>
+            </div>
+            {scriptKind === 'cron' ? (
+              <button
+                type="button"
+                onClick={() =>
+                  void window.openwrtApi.saveCrontab(profileId, crontab).then((r) => {
+                    if (r.ok) {
+                      setNotice('Crontab saved and cron restarted.');
+                      notify('success', 'Crontab saved and cron restarted.');
+                    } else setError(r.error ?? 'Failed to save crontab.');
+                  })
+                }
+                className="inline-flex items-center gap-1.5 rounded-lg bg-sky-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-sky-500"
+              >
+                <Save className="h-3.5 w-3.5" />
+                Save & Restart Cron
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() =>
+                  void window.openwrtApi.saveStartupScript(profileId, rcLocal).then((r) => {
+                    if (r.ok) {
+                      setNotice('Saved /etc/rc.local startup script.');
+                      notify('success', 'Saved /etc/rc.local startup script.');
+                    } else setError(r.error ?? 'Failed to save /etc/rc.local.');
+                  })
+                }
+                className="inline-flex items-center gap-1.5 rounded-lg bg-sky-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-sky-500"
+              >
+                <Save className="h-3.5 w-3.5" />
+                Save rc.local
+              </button>
+            )}
           </div>
-          <textarea
-            value={crontab}
-            onChange={(e) => setCrontab(e.target.value)}
-            placeholder="# * * * * * /usr/bin/script.sh"
-            className="flex-1 resize-none rounded-xl border border-slate-800 bg-slate-950 p-4 font-mono text-xs text-slate-200 outline-none"
-          />
+          {scriptKind === 'cron' ? (
+            <textarea
+              value={crontab}
+              onChange={(e) => setCrontab(e.target.value)}
+              placeholder="# * * * * * /usr/bin/script.sh"
+              className="flex-1 resize-none rounded-xl border border-slate-800 bg-slate-950 p-4 font-mono text-xs text-slate-200 outline-none"
+            />
+          ) : (
+            <textarea
+              value={rcLocal}
+              onChange={(e) => setRcLocal(e.target.value)}
+              placeholder={'# Put your custom commands here that should be executed once\n# the system init finished. By default this file does nothing.\n\nexit 0'}
+              className="flex-1 resize-none rounded-xl border border-slate-800 bg-slate-950 p-4 font-mono text-xs text-slate-200 outline-none"
+            />
+          )}
         </div>
       )}
 
@@ -437,21 +533,42 @@ export const ToolsView: React.FC<ToolsViewProps> = ({ profileId }) => {
 
           <div className="space-y-3 rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900/70">
             <h2 className="text-sm font-semibold">Change Root Password</h2>
+            <div className="relative">
+              <input
+                type={showRootPw ? 'text' : 'password'}
+                value={newRootPw}
+                onChange={(e) => setNewRootPw(e.target.value)}
+                placeholder="New root password (min 4 chars)"
+                className="w-full rounded-lg border border-slate-200 bg-white py-2 pl-3 pr-9 text-xs dark:border-slate-700 dark:bg-slate-950"
+              />
+              <button
+                type="button"
+                onClick={() => setShowRootPw((v) => !v)}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400"
+              >
+                {showRootPw ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+              </button>
+            </div>
             <input
-              type="password"
-              value={newRootPw}
-              onChange={(e) => setNewRootPw(e.target.value)}
-              placeholder="New root password (min 4 chars)"
+              type={showRootPw ? 'text' : 'password'}
+              value={confirmRootPw}
+              onChange={(e) => setConfirmRootPw(e.target.value)}
+              placeholder="Confirm new root password"
               className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-950"
             />
+            {confirmRootPw.length > 0 && newRootPw !== confirmRootPw && (
+              <p className="text-[11px] text-rose-500">Passwords do not match.</p>
+            )}
             <button
               type="button"
-              disabled={newRootPw.length < 4}
+              disabled={newRootPw.length < 4 || newRootPw !== confirmRootPw}
               onClick={() =>
                 void window.openwrtApi.changeRootPassword(profileId, newRootPw).then((r) => {
                   if (r.ok) {
                     setNewRootPw('');
+                    setConfirmRootPw('');
                     setNotice('Root password updated.');
+                    notify('success', 'Root password updated.');
                   } else {
                     setError(r.error ?? 'Failed to update root password.');
                   }

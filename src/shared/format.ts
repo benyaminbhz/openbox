@@ -49,3 +49,25 @@ export function formatMemoryMb(bytes: number): string {
   }
   return `${Math.round(bytes / (1024 * 1024))} MB`;
 }
+
+export function splitEndpointHostPort(endpoint?: string): { host: string; port?: number } {
+  const text = (endpoint ?? '').trim();
+  if (!text) return { host: '' };
+  const bracketMatch = /^\[([^\]]+)\](?::(\d+))?$/.exec(text);
+  if (bracketMatch) {
+    const portNum = bracketMatch[2] ? Number(bracketMatch[2]) : undefined;
+    return {
+      host: bracketMatch[1],
+      port: portNum && portNum >= 1 && portNum <= 65535 ? portNum : undefined,
+    };
+  }
+  const colonCount = (text.match(/:/g) || []).length;
+  if (colonCount === 1) {
+    const idx = text.lastIndexOf(':');
+    const portNum = Number(text.slice(idx + 1));
+    if (Number.isInteger(portNum) && portNum >= 1 && portNum <= 65535) {
+      return { host: text.slice(0, idx), port: portNum };
+    }
+  }
+  return { host: text };
+}

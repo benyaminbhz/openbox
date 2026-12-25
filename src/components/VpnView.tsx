@@ -1,12 +1,25 @@
-import React, { useCallback, useEffect, useState } from 'react';
-import { KeyRound, Pencil, Plus, Power, RefreshCw, RotateCw, Shield, Trash2 } from 'lucide-react';
-import { formatBytes } from '../shared/format';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  Check,
+  Copy,
+  Download,
+  KeyRound,
+  Pencil,
+  Plus,
+  Power,
+  RefreshCw,
+  RotateCw,
+  Shield,
+  Trash2,
+} from 'lucide-react';
+import { formatBytes, splitEndpointHostPort } from '../shared/format';
 import type {
   ServiceActionType,
   VpnSnapshot,
   WireGuardPeerInput,
   WireGuardTunnelInput,
 } from '../shared/types';
+import { useFeedback } from './FeedbackContext';
 import { OpenVpnMgmtCard } from './OpenVpnMgmtCard';
 
 interface VpnViewProps {
@@ -23,12 +36,17 @@ function formatHandshakeAge(epochSec: number): { label: string; healthy: boolean
 }
 
 export const VpnView: React.FC<VpnViewProps> = ({ profileId }) => {
+  const { confirm, notify } = useFeedback();
   const [data, setData] = useState<VpnSnapshot | null>(null);
   const [loading, setLoading] = useState(false);
   const [busyItem, setBusyItem] = useState<string | null>(null);
   const [tunnelForm, setTunnelForm] = useState<WireGuardTunnelInput | null>(null);
   const [generatedPub, setGeneratedPub] = useState('');
   const [peerForm, setPeerForm] = useState<WireGuardPeerInput | null>(null);
+  const [clientPrivKey, setClientPrivKey] = useState('');
+  const [clientServerHost, setClientServerHost] = useState('router.example.com');
+  const [clientDns, setClientDns] = useState('1.1.1.1');
+  const [copiedConf, setCopiedConf] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -51,6 +69,7 @@ export const VpnView: React.FC<VpnViewProps> = ({ profileId }) => {
     setData(null);
     setTunnelForm(null);
     setPeerForm(null);
+    setClientPrivKey('');
     void loadVpn();
   }, [loadVpn]);
 
@@ -99,6 +118,7 @@ export const VpnView: React.FC<VpnViewProps> = ({ profileId }) => {
       }
       setTunnelForm(null);
       setGeneratedPub('');
+      notify('success', `Created WireGuard interface "${tunnelForm.name}".`);
       await loadVpn();
     } finally {
       setSaving(false);
@@ -117,10 +137,64 @@ export const VpnView: React.FC<VpnViewProps> = ({ profileId }) => {
         return;
       }
       setPeerForm(null);
+      setClientPrivKey('');
+      notify('success', 'WireGuard peer saved.');
       await loadVpn();
     } finally {
       setSaving(false);
     }
+  };
+
+  const handleGenClientPeerKeys = async (): Promise<void> => {
+    setError(null);
+    const res = await window.openwrtApi.generateWgKeypair(profileId);
+    if (res.ok) {
+      setPeerForm((p) => (p ? { ...p, publicKey: res.data.publicKey } : p));
+      setClientPrivKey(res.data.privateKey);
+      notify('info', 'Generated client keypair — download or copy the .conf before saving!');
+    } else {
+      setError(res.error);
+    }
+  };
+
+  const peerParentWg = useMemo(
+    () =>
+      peerForm ? (data?.wireguard ?? []).find((w) => w.name === peerForm.interfaceName) : undefined,
+    [data, peerForm],
+  );
+
+  const clientConfText = useMemo(() => {
+    if (!peerForm || !clientPrivKey || !peerParentWg) return '';
+    const clientAddr = peerForm.allowedIps.split(/[\s,]+/)[0] || '10.10.0.2/32';
+    const port = peerParentWg.listenPort || 51820;
+    const lines = [
+      '[Interface]',
+      `PrivateKey = ${clientPrivKey}`,
+      `Address = ${clientAddr}`,
+      ...(clientDns.trim() ? [`DNS = ${clientDns.trim()}`] : []),
+      '',
+      '[Peer]',
+      `PublicKey = ${peerParentWg.publicKey || '<ROUTER_PUBLIC_KEY>'}`,
+      `Endpoint = ${clientServerHost.trim() || 'YOUR_ROUTER_IP'}:${port}`,
+      'AllowedIPs = 0.0.0.0/0, ::/0',
+      `PersistentKeepalive = ${peerForm.persistentKeepalive ?? 25}`,
+    ];
+    return lines.join('\n');
+  }, [clientDns, clientPrivKey, clientServerHost, peerForm, peerParentWg]);
+
+  const handleDownloadClientConf = (): void => {
+    if (!clientConfText || !peerForm) return;
+    const safeDesc = (peerForm.description.trim() || peerForm.interfaceName).replace(
+      /[^a-zA-Z0-9._-]/g,
+      '_',
+    );
+    const blob = new Blob([`${clientConfText}\n`], { type: 'text/plain;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${safeDesc}.conf`;
+    a.click();
+    URL.revokeObjectURL(url);
   };
 
   return (
@@ -242,15 +316,27 @@ export const VpnView: React.FC<VpnViewProps> = ({ profileId }) => {
           onSubmit={handleSavePeer}
           className="mb-5 space-y-3 rounded-xl border border-sky-500/40 bg-white p-4 dark:bg-slate-900/80"
         >
-          <h2 className="text-sm font-semibold">
-            {peerForm.section ? 'Edit WireGuard Peer' : `Add Peer to ${peerForm.interfaceName}`}
-          </h2>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-sm font-semibold">
+              {peerForm.section ? 'Edit WireGuard Peer' : `Add Peer to ${peerForm.interfaceName}`}
+            </h2>
+            {!peerForm.section && (
+              <button
+                type="button"
+                onClick={() => void handleGenClientPeerKeys()}
+                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-medium hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800"
+              >
+                <KeyRound className="h-3.5 w-3.5 text-emerald-500" />
+                Generate Client Keys & .conf
+              </button>
+            )}
+          </div>
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
             <input
               type="text"
               value={peerForm.description}
               onChange={(e) => setPeerForm((p) => (p ? { ...p, description: e.target.value } : p))}
-              placeholder="Peer Name (e.g. Mobile / Server)"
+              placeholder="Peer Name (e.g. Mobile / Laptop)"
               className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-950"
             />
             <input
@@ -269,7 +355,7 @@ export const VpnView: React.FC<VpnViewProps> = ({ profileId }) => {
               placeholder="Allowed IPs (e.g. 10.10.0.2/32 or 0.0.0.0/0)"
               className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-xs dark:border-slate-700 dark:bg-slate-950"
             />
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-3 gap-2">
               <input
                 type="text"
                 value={peerForm.endpointHost ?? ''}
@@ -287,11 +373,85 @@ export const VpnView: React.FC<VpnViewProps> = ({ profileId }) => {
                     p ? { ...p, endpointPort: Number(e.target.value) || undefined } : p,
                   )
                 }
-                placeholder="Port (51820)"
+                placeholder="Port"
+                className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-xs dark:border-slate-700 dark:bg-slate-950"
+              />
+              <input
+                type="number"
+                value={peerForm.persistentKeepalive ?? ''}
+                onChange={(e) =>
+                  setPeerForm((p) =>
+                    p
+                      ? {
+                          ...p,
+                          persistentKeepalive:
+                            e.target.value === '' ? undefined : Number(e.target.value),
+                        }
+                      : p,
+                  )
+                }
+                placeholder="Keepalive (25)"
+                title="Persistent Keepalive (seconds)"
                 className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-xs dark:border-slate-700 dark:bg-slate-950"
               />
             </div>
           </div>
+
+          {clientConfText && (
+            <div className="space-y-2 rounded-xl border border-emerald-500/35 bg-emerald-500/5 p-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-emerald-700 dark:text-emerald-300">
+                  Ready-to-Use WireGuard Client Configuration (.conf)
+                </span>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void navigator.clipboard.writeText(clientConfText);
+                      setCopiedConf(true);
+                      window.setTimeout(() => setCopiedConf(false), 1500);
+                    }}
+                    className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-1 text-[11px] font-medium hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900"
+                  >
+                    {copiedConf ? (
+                      <Check className="h-3 w-3 text-emerald-500" />
+                    ) : (
+                      <Copy className="h-3 w-3" />
+                    )}
+                    {copiedConf ? 'Copied' : 'Copy .conf'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleDownloadClientConf}
+                    className="inline-flex items-center gap-1 rounded-md bg-emerald-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-emerald-500"
+                  >
+                    <Download className="h-3 w-3" />
+                    Download .conf
+                  </button>
+                </div>
+              </div>
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                <input
+                  type="text"
+                  value={clientServerHost}
+                  onChange={(e) => setClientServerHost(e.target.value)}
+                  placeholder="Router Public IP or Domain"
+                  className="rounded border border-slate-200 bg-white px-2 py-1 font-mono text-[11px] dark:border-slate-700 dark:bg-slate-950"
+                />
+                <input
+                  type="text"
+                  value={clientDns}
+                  onChange={(e) => setClientDns(e.target.value)}
+                  placeholder="Client DNS (1.1.1.1)"
+                  className="rounded border border-slate-200 bg-white px-2 py-1 font-mono text-[11px] dark:border-slate-700 dark:bg-slate-950"
+                />
+              </div>
+              <pre className="max-h-36 overflow-auto rounded-lg border border-slate-800 bg-slate-950 p-2.5 font-mono text-[11px] text-slate-200">
+                {clientConfText}
+              </pre>
+            </div>
+          )}
+
           <div className="flex flex-wrap items-center justify-between gap-2">
             <label className="flex items-center gap-2 text-xs">
               <input
@@ -306,7 +466,10 @@ export const VpnView: React.FC<VpnViewProps> = ({ profileId }) => {
             <div className="flex gap-2">
               <button
                 type="button"
-                onClick={() => setPeerForm(null)}
+                onClick={() => {
+                  setPeerForm(null);
+                  setClientPrivKey('');
+                }}
                 className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs dark:border-slate-700"
               >
                 Cancel
@@ -353,16 +516,17 @@ export const VpnView: React.FC<VpnViewProps> = ({ profileId }) => {
               <div className="flex items-center gap-1.5">
                 <button
                   type="button"
-                  onClick={() =>
+                  onClick={() => {
+                    setClientPrivKey('');
                     setPeerForm({
                       interfaceName: wg.name,
                       description: '',
                       publicKey: '',
-                      allowedIps: '10.10.0.2/32',
+                      allowedIps: `10.10.0.${Math.min(254, wg.peers.length + 2)}/32`,
                       persistentKeepalive: 25,
                       routeAllowedIps: true,
-                    })
-                  }
+                    });
+                  }}
                   className="inline-flex items-center gap-1 rounded-lg bg-sky-600 px-2.5 py-1.5 text-xs font-medium text-white hover:bg-sky-500"
                 >
                   <Plus className="h-3.5 w-3.5" />
@@ -379,9 +543,22 @@ export const VpnView: React.FC<VpnViewProps> = ({ profileId }) => {
                 </button>
                 <button
                   type="button"
-                  onClick={() =>
-                    void window.openwrtApi.deleteWgTunnel(profileId, wg.name).then(() => loadVpn())
-                  }
+                  onClick={async () => {
+                    const ok = await confirm({
+                      title: `Delete WireGuard tunnel "${wg.name}"?`,
+                      message: `Permanently delete interface "${wg.name}" and all ${wg.peers.length} configured peer(s)?`,
+                      confirmLabel: 'Delete Tunnel',
+                    });
+                    if (!ok) return;
+                    setError(null);
+                    const res = await window.openwrtApi.deleteWgTunnel(profileId, wg.name);
+                    if (!res.ok) {
+                      setError(res.error ?? 'Failed to delete WireGuard tunnel.');
+                      return;
+                    }
+                    notify('success', `Deleted WireGuard tunnel "${wg.name}".`);
+                    await loadVpn();
+                  }}
                   title="Delete WireGuard tunnel"
                   className="rounded-lg border border-slate-200 p-1.5 text-slate-500 hover:bg-rose-50 hover:text-rose-600 dark:border-slate-700 dark:hover:bg-rose-950/40"
                 >
@@ -393,7 +570,7 @@ export const VpnView: React.FC<VpnViewProps> = ({ profileId }) => {
             <div className="space-y-2">
               {wg.peers.map((peer) => {
                 const hs = formatHandshakeAge(peer.latestHandshakeEpoch);
-                const [epHost, epPort] = peer.endpoint ? peer.endpoint.split(':') : ['', ''];
+                const parsedEp = splitEndpointHostPort(peer.endpoint);
                 return (
                   <div
                     key={peer.publicKey}
@@ -431,32 +608,49 @@ export const VpnView: React.FC<VpnViewProps> = ({ profileId }) => {
                         <div className="flex gap-1">
                           <button
                             type="button"
-                            onClick={() =>
+                            onClick={() => {
+                              setClientPrivKey('');
                               setPeerForm({
                                 section: peer.section,
                                 interfaceName: wg.name,
                                 description: peer.name ?? '',
                                 publicKey: peer.publicKey,
-                                endpointHost: epHost,
-                                endpointPort: epPort ? Number(epPort) : undefined,
+                                endpointHost: parsedEp.host,
+                                endpointPort: parsedEp.port,
                                 allowedIps: peer.allowedIps.join(', '),
                                 persistentKeepalive: peer.persistentKeepalive
                                   ? Number(peer.persistentKeepalive)
                                   : undefined,
                                 routeAllowedIps: peer.routeAllowedIps ?? true,
-                              })
-                            }
+                              });
+                            }}
                             className="rounded p-1 text-slate-500 hover:bg-slate-200 dark:hover:bg-slate-800"
                           >
                             <Pencil className="h-3 w-3" />
                           </button>
                           <button
                             type="button"
-                            onClick={() =>
-                              void window.openwrtApi
-                                .deleteWgPeer(profileId, peer.section!, wg.name)
-                                .then(() => loadVpn())
-                            }
+                            onClick={async () => {
+                              const label = peer.name || `${peer.publicKey.slice(0, 12)}…`;
+                              const ok = await confirm({
+                                title: `Delete peer "${label}"?`,
+                                message: `Remove WireGuard peer "${label}" from ${wg.name}?`,
+                                confirmLabel: 'Delete Peer',
+                              });
+                              if (!ok) return;
+                              setError(null);
+                              const res = await window.openwrtApi.deleteWgPeer(
+                                profileId,
+                                peer.section!,
+                                wg.name,
+                              );
+                              if (!res.ok) {
+                                setError(res.error ?? 'Failed to delete peer.');
+                                return;
+                              }
+                              notify('success', `Deleted peer "${label}".`);
+                              await loadVpn();
+                            }}
                             className="rounded p-1 text-slate-500 hover:bg-rose-100 hover:text-rose-600 dark:hover:bg-rose-950/40"
                           >
                             <Trash2 className="h-3 w-3" />

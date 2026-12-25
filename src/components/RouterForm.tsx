@@ -4,6 +4,8 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronRight,
+  Eye,
+  EyeOff,
   FolderOpen,
   Globe,
   KeyRound,
@@ -124,6 +126,7 @@ interface RouterFormProps {
   >;
   onRefreshProfiles: () => Promise<void>;
   onConnected: (profileId: string, result: Extract<ConnectionResult, { ok: true }>) => void;
+  secretInputRef?: React.RefObject<HTMLInputElement>;
 }
 
 export const RouterForm: React.FC<RouterFormProps> = ({
@@ -135,10 +138,12 @@ export const RouterForm: React.FC<RouterFormProps> = ({
   setBanner,
   onRefreshProfiles,
   onConnected,
+  secretInputRef,
 }) => {
   const [testing, setTesting] = useState(false);
   const [savingOnly, setSavingOnly] = useState(false);
   const [connecting, setConnecting] = useState(false);
+  const [showSecret, setShowSecret] = useState(false);
 
   const buildInput = (): RouterProfileInput => {
     const useHttps =
@@ -344,19 +349,31 @@ export const RouterForm: React.FC<RouterFormProps> = ({
                 </button>
               )}
             </div>
-            <input
-              type="password"
-              value={form.secret}
-              onChange={(e) =>
-                setForm((p) => ({ ...p, secret: e.target.value, clearSecret: false }))
-              }
-              placeholder={
-                form.id && form.hasExistingSecret && !form.clearSecret
-                  ? '•••••• (saved)'
-                  : 'Router password'
-              }
-              className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm outline-none focus:border-sky-500 dark:border-slate-700 dark:bg-slate-900"
-            />
+            <div className="relative">
+              <input
+                ref={secretInputRef}
+                type={showSecret ? 'text' : 'password'}
+                value={form.secret}
+                onChange={(e) =>
+                  setForm((p) => ({ ...p, secret: e.target.value, clearSecret: false }))
+                }
+                placeholder={
+                  form.id && form.hasExistingSecret && !form.clearSecret
+                    ? '•••••• (saved)'
+                    : 'Router password'
+                }
+                className="w-full rounded-lg border border-slate-200 bg-white py-2 pl-3 pr-8 text-sm outline-none focus:border-sky-500 dark:border-slate-700 dark:bg-slate-900"
+              />
+              <button
+                type="button"
+                tabIndex={-1}
+                onClick={() => setShowSecret((v) => !v)}
+                title={showSecret ? 'Hide password' : 'Show password'}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
+              >
+                {showSecret ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+              </button>
+            </div>
           </div>
         </div>
 

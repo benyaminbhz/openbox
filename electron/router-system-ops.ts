@@ -537,11 +537,12 @@ export async function collectSystemSettings(
   ubusCall: UbusCaller,
   shExec: ShellExecutor,
 ): Promise<SystemSettingsSnapshot> {
-  const [sysUci, cronRes] = await Promise.all([
+  const [sysUci, cronRes, rcLocalRes] = await Promise.all([
     ubusCall<{ values?: Record<string, Record<string, unknown>> }>('uci', 'get', {
       config: 'system',
     }).catch(() => ({ values: {} as Record<string, Record<string, unknown>> })),
     shExec('cat /etc/crontabs/root 2>/dev/null || true', 6000),
+    shExec('cat /etc/rc.local 2>/dev/null || true', 6000),
   ]);
 
   let hostname = 'OpenWrt';
@@ -555,7 +556,13 @@ export async function collectSystemSettings(
       break;
     }
   }
-  return { hostname, zonename, timezone, crontab: cronRes.stdout };
+  return {
+    hostname,
+    zonename,
+    timezone,
+    crontab: cronRes.stdout,
+    rcLocal: rcLocalRes.stdout,
+  };
 }
 
 export async function saveSystemSettings(
@@ -615,4 +622,50 @@ export async function saveCrontab(shExec: ShellExecutor, content: string): Promi
   return res.code === 0
     ? { ok: true }
     : { ok: false, error: res.stderr.trim() || 'Failed to save crontab.' };
+}
+
+export async function saveStartupScript(
+  shExec: ShellExecutor,
+  content: string,
+): Promise<ActionResult> {
+  const normalized = content.replace(/\r\n/g, '\n');
+  const finalContent =
+    normalized.endsWith('\n') || !normalized ? normalized : `${normalized}\n`;
+  const b64 = Buffer.from(finalContent, 'utf8').toString('base64');
+  const res = await shExec(
+    `printf '%s' '${b64}' | (${SH_B64_DEC}) > /etc/rc.local && chmod 755 /etc/rc.local`,
+    10000,
+  );
+  return res.code === 0
+    ? { ok: true }
+    : { ok: false, error: res.stderr.trim() || 'Failed to save /etc/rc.local.' };
+}
+
+export async function wakeOnLan(
+  shExec: ShellExecutor,
+  mac: string,
+  iface = 'br-lan',
+): Promise<ActionResult> {
+  const cleanMac = mac.trim().toUpperCase();
+  if (!/^([0-9A-F]{2}:){5}[0-9A-F]{2}$/.test(cleanMac)) {
+    return { ok: false, error: 'Invalid MAC address format (expected AA:BB:CC:DD:EE:FF).' };
+  }
+  const cleanIface = iface.trim() || 'br-lan';
+  if (!safeName(cleanIface) || cleanIface.startsWith('-')) {
+    return { ok: false, error: 'Invalid LAN interface name.' };
+  }
+  const cmd =
+    `if command -v etherwake >/dev/null 2>&1; then etherwake -D -i '${cleanIface}' '${cleanMac}' >/dev/null 2>&1 || etherwake '${cleanMac}' >/dev/null 2>&1; ` +
+    `elif command -v wol >/dev/null 2>&1; then wol '${cleanMac}' >/dev/null 2>&1; ` +
+    'else echo "NO_WOL_TOOL" >&2; exit 127; fi';
+  const res = await shExec(cmd, 8000);
+  if (res.code === 127 || res.stderr.includes('NO_WOL_TOOL')) {
+    return {
+      ok: false,
+      error: 'Install "etherwake" or "wol" in Tools → Packages to send Wake-on-LAN magic packets.',
+    };
+  }
+  return res.code === 0
+    ? { ok: true }
+    : { ok: false, error: res.stderr.trim() || 'Wake-on-LAN command failed.' };
 }

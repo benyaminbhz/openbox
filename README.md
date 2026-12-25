@@ -3,7 +3,7 @@
   <h1>OpenBox</h1>
   <p><strong>WinBox-Style Cross-Platform Desktop Manager &amp; LuCI GUI Client for OpenWrt Routers</strong></p>
   <p>
-    <img src="https://img.shields.io/badge/version-1.4.0-0ea5e9?style=flat-square" alt="Version 1.4.0" />
+    <img src="https://img.shields.io/badge/version-1.5.0-0ea5e9?style=flat-square" alt="Version 1.5.0" />
     <img src="https://img.shields.io/badge/license-MIT-10b981?style=flat-square" alt="MIT License" />
     <img src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-6366f1?style=flat-square" alt="Cross-Platform" />
     <img src="https://img.shields.io/badge/OpenWrt-21.02%20--%2025.12%2B-0284c7?style=flat-square" alt="OpenWrt Compatibility" />
@@ -30,41 +30,42 @@
 ## Complete Feature Set (12 Modules)
 
 1. **WinBox-Style Login, Saved Profiles & LAN Neighbor Discovery**
-   - Two WinBox tabs on launch: **Managed** (saved routers) and **Neighbors** (automatic LAN discovery via local ARP + concurrent `/ubus` HTTP/HTTPS and Dropbear SSH probing).
+   - Two WinBox tabs on launch: **Managed** (saved routers with double-click connect, duplicate, and JSON **Import / Export**) and **Neighbors** (automatic multi-subnet LAN discovery via local ARP + concurrent `/ubus` HTTP/HTTPS and Dropbear SSH probing).
    - Separate **`Save`**, **`Test`**, and **`Connect`** actions (plus a `Save to Managed routers when connecting` toggle for ephemeral or saved sessions).
    - Connect via `Connect To` (`192.168.1.1`, `router.example.com:8443`, or `https://...`), `Login`, and `Password`, plus collapsible **Advanced Options** for SSH (`ssh2` key/password), HTTPS/HTTP mode, and self-signed certificate acceptance.
    - OS-level secret encryption via Electron `safeStorage` — passwords and passphrases are never stored in plaintext or exposed to the renderer.
-2. **Live Dashboard**
-   - Auto-polling (3s, pause/resume) with SVG area sparklines for live Rx/Tx WAN throughput and memory/load history, plus device model, OpenWrt release, kernel, uptime, WAN IP/gateway, and overlay storage usage.
+2. **Live Dashboard & Multi-Router Command Palette (`Ctrl+K`)**
+   - Grouped, collapsible sidebar with per-tab view memory, middle-click tab close, in-place session reconnect, and a keyboard **Quick Jump Command Palette (`Ctrl+K`)** (`Alt+1..9` shortcuts).
+   - Overlap-safe auto-polling (3s, pause/resume) with SVG area sparklines for live Rx/Tx throughput (click any active network device to chart its live traffic!) and LuCI-accurate application memory/load history.
 3. **Interfaces, Routes & Local DNS (Full CRUD)**
-   - Create, edit, delete, start, stop, and restart logical UCI interfaces (`static`, `dhcp`, `pppoe`, `wireguard`, `unmanaged`) across physical and bridge devices.
-   - View live IPv4 routes and add or delete static UCI routes (`network route`) and custom local DNS domain entries (`dhcp domain`).
-4. **Clients & Static DHCP Leases**
-   - Unified active clients view (`All` / `Wireless` / `Wired`) with signal (`dBm`), band, link rates, MAC copy, one-click **`Make Static`** DHCP reservation, and Wi-Fi **`Kick`** action.
-   - Dedicated **Static Leases** tab with full Add / Edit / Delete CRUD (`dhcp host`).
+   - Create, edit, delete, start, stop, and restart logical UCI interfaces (`static`, `dhcp`, `pppoe` with credentials, `unmanaged`) across physical and bridge devices.
+   - View live IPv4 routes and add, edit, or delete static UCI routes (`network route`) and custom local DNS domain entries (`dhcp domain`).
+4. **Clients, Static DHCP Leases & Wake-on-LAN**
+   - Unified active clients view (`All` / `Wireless` / `Wired`) with signal (`dBm`), band, Rx/Tx link rates (`Mbps`), MAC copy, **`Wake` (Wake-on-LAN)** magic packet sender, one-click **`Make Static` / `Edit Static`** DHCP reservation, and Wi-Fi **`Kick`** action.
+   - Dedicated **Static Leases** tab with full Add / Edit / Delete CRUD (`dhcp host`) and WoL trigger.
 5. **Wireless Management (Full CRUD)**
-   - Add new wireless SSIDs (`+ Add SSID`), edit existing networks (SSID, radio, network bridge, WPA2/WPA3 security, passphrase, hidden flag, enabled toggle), and delete SSIDs.
+   - Add new wireless SSIDs (`+ Add SSID`), toggle enable/disable in one click, edit existing networks (SSID, radio, network bridge, WPA2/WPA3 security, passphrase, hidden flag), and delete SSIDs.
    - Configure per-radio settings (`channel`, `htmode`, `country`, `txpower`, `disabled`).
 6. **Firewall (Port Forwards, Traffic Rules & Zones)**
-   - Full Add / Edit / Delete CRUD for **Port Forwards** (`redirect`) and **Traffic Rules** (`rule`), plus **Zone** policy and masquerade controls (`input`, `output`, `forward`, `masq`).
-7. **VPN & Tunnels (WireGuard + OpenVPN Users & Global Key CRUD)**
+   - Full Add / Edit / Toggle / Delete CRUD for **Port Forwards** (`redirect`) and **Traffic Rules** (`rule` with protocol, source/dest zones, CIDRs, and ports), plus **Zone** policy and masquerade controls (`input`, `output`, `forward`, `masq`).
+7. **VPN & Tunnels (WireGuard `.conf` Generator + OpenVPN Users & Global Key CRUD)**
    - Manage **OpenVPN Server** accounts (`Add`, `Enable`/`Disable`, `Change Password`, `Delete`), update or rotate the **Global Private Key Password** (invalidating old `.ovpn` files), and download client `.ovpn` profiles directly.
-   - Create WireGuard interfaces (`+ Add Tunnel`) with on-router keypair generation, delete tunnels, and add, edit, or delete WireGuard peers.
+   - Create WireGuard interfaces (`+ Add Tunnel`) with on-router keypair generation, delete tunnels, add/edit/delete peers (including IPv6 endpoints), and generate ready-to-use **WireGuard Client `.conf`** files in one click.
    - Auto-detected OpenVPN and proxy services (`xray`, `sing-box`, `passwall`, `tailscale`, `zerotier`) with start/stop/restart controls.
 8. **Policy Routing (`pbr`)**
-   - Automatic detection of OpenWrt `pbr`; create, edit, toggle, delete, and reload domain/subnet routing policies directly.
+   - Automatic detection of OpenWrt `pbr`; create, edit, toggle, delete, and reload domain/subnet/port routing policies directly.
 9. **System Services**
    - Searchable `/etc/init.d` service manager with live running status, autostart toggles (`enable` / `disable`), and safe `start / stop / restart` controls.
 10. **Users & Permissions (RBAC)**
     - WinBox-style multi-user management backed by `/etc/config/rpcd` and custom ACLs (`Full Admin`, `Network & Wi-Fi Operator`, `Read-Only Monitor`), with built-in `root` protection.
 11. **Live System Logs & Interactive SSH Terminal (`xterm.js`)**
-    - Real-time `logread` streaming with topic filters (`Errors & Warnings`, `Network & VPN`, `DNS & DHCP`), search, auto-scroll, and one-click copy.
-    - Full interactive **SSH PTY terminal** powered by `xterm.js` (supports `htop`, `vim`, `tcpdump`, colors, and resize), plus **Command Mode** with history and quick presets over Web API (`ubus`).
-12. **Tools, Packages, Crontab, Backups & UCI Changes**
+    - Real-time `logread` streaming (100–1000 lines) with topic filters (`Errors & Warnings`, `Network & VPN`, `DNS & DHCP`), search, auto-scroll, copy, and **`.log` file export**.
+    - Lazy-loaded interactive **SSH PTY terminal** powered by `xterm.js` (supports `htop`, `vim`, `tcpdump`, colors, and resize), plus **Command Mode** with history and quick presets over Web API (`ubus`).
+12. **Tools, Packages, Cron, Startup (`rc.local`), Backups & UCI Changes**
     - **Diagnostics**: `Ping`, `Traceroute`, and `NSLookup` with optional source interface binding.
-    - **Packages**: Auto-detects `apk` (OpenWrt 25.x+) or `opkg`, lists installed packages, runs index updates, and installs or removes packages.
-    - **Scheduled Tasks**: Live editor for router `Crontab`.
-    - **System & Backup**: Update hostname & timezone, change `root` password, download **or restore** a `.tar.gz` configuration backup, inspect/revert **pending UCI changes**, or safely reboot.
+    - **Packages**: Auto-detects `apk` (OpenWrt 25.x+) or `opkg`, lists installed packages, runs index updates, and installs or removes packages with safety confirmation.
+    - **Cron & Startup**: Live editors for both router `Crontab` (`/etc/crontabs/root`) and boot startup script (`/etc/rc.local`).
+    - **System & Backup**: Update hostname & timezone, change `root` password with confirmation match, download **or restore** a `.tar.gz` configuration backup, inspect/revert **pending UCI changes**, or safely reboot.
     - **Update Notifications**: Non-blocking check against GitHub Releases with a dismissible upgrade banner when a newer version is available.
 
 ---

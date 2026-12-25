@@ -76,6 +76,8 @@ function registerIpcHandlers(getMainWindow: () => BrowserWindow | null): void {
     sshManager.disconnect(id);
     return storage.deleteProfile(id);
   });
+  ipcMain.handle('profiles:export', () => storage.exportProfiles());
+  ipcMain.handle('profiles:import', () => storage.importProfiles());
 
   ipcMain.handle('dialog:pickKeyFile', async () => {
     const win = getMainWindow();

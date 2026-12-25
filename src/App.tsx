@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { ConnectionManager } from './components/ConnectionManager';
+import { FeedbackProvider } from './components/FeedbackContext';
 import { WorkspaceShell } from './components/WorkspaceShell';
 import type {
   ActiveConnection,
@@ -58,6 +59,18 @@ export const App: React.FC = () => {
     [refreshConnections],
   );
 
+  const handleReconnect = useCallback(
+    async (profileId: string): Promise<ConnectionResult> => {
+      const res = await window.openwrtApi.connect(profileId);
+      await refreshConnections();
+      if (res.ok) {
+        await refreshProfiles();
+      }
+      return res;
+    },
+    [refreshConnections, refreshProfiles],
+  );
+
   const handleDisconnect = useCallback(
     async (profileId: string) => {
       await window.openwrtApi.disconnect(profileId);
@@ -71,25 +84,29 @@ export const App: React.FC = () => {
   );
 
   return (
-    <WorkspaceShell
-      theme={theme}
-      onToggleTheme={() => setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'))}
-      profiles={profiles}
-      connections={connections}
-      activeTabId={activeTabId}
-      onSelectTab={setActiveTabId}
-      onDisconnect={handleDisconnect}
-      updateInfo={updateInfo}
-      onDismissUpdate={() => setUpdateInfo(null)}
-    >
-      <ConnectionManager
+    <FeedbackProvider>
+      <WorkspaceShell
+        theme={theme}
+        onToggleTheme={() => setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'))}
         profiles={profiles}
         connections={connections}
-        onRefreshProfiles={refreshProfiles}
-        onConnected={handleConnected}
-        onSelectActiveTab={setActiveTabId}
-      />
-    </WorkspaceShell>
+        activeTabId={activeTabId}
+        onSelectTab={setActiveTabId}
+        onDisconnect={handleDisconnect}
+        onReconnect={handleReconnect}
+        onRefreshConnections={refreshConnections}
+        updateInfo={updateInfo}
+        onDismissUpdate={() => setUpdateInfo(null)}
+      >
+        <ConnectionManager
+          profiles={profiles}
+          connections={connections}
+          onRefreshProfiles={refreshProfiles}
+          onConnected={handleConnected}
+          onSelectActiveTab={setActiveTabId}
+        />
+      </WorkspaceShell>
+    </FeedbackProvider>
   );
 };
 

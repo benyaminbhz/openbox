@@ -1,6 +1,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { formatBitrate, formatBytes, formatMemoryMb, formatUptime } from '../dist-electron/src/shared/format.js';
+import {
+  formatBitrate,
+  formatBytes,
+  formatMemoryMb,
+  formatUptime,
+  splitEndpointHostPort,
+} from '../dist-electron/src/shared/format.js';
 import { isPrivateLanIp, normalizeMac, parseArpOutput } from '../dist-electron/electron/neighbor-scanner.js';
 import { compareSemver } from '../dist-electron/electron/update-checker.js';
 
@@ -54,4 +60,23 @@ test('format helpers output clean human-readable strings', () => {
   assert.equal(formatBitrate(0), '0 Kbps');
   assert.equal(formatBitrate(125_000), '1.00 Mbps');
   assert.equal(formatMemoryMb(128 * 1024 * 1024), '128 MB');
+});
+
+test('splitEndpointHostPort handles IPv4, hostname, and bracketed IPv6 endpoints', () => {
+  assert.deepEqual(splitEndpointHostPort(''), { host: '' });
+  assert.deepEqual(splitEndpointHostPort('203.0.113.10:51820'), {
+    host: '203.0.113.10',
+    port: 51820,
+  });
+  assert.deepEqual(splitEndpointHostPort('vpn.example.com:443'), {
+    host: 'vpn.example.com',
+    port: 443,
+  });
+  assert.deepEqual(splitEndpointHostPort('[2001:db8::1]:51820'), {
+    host: '2001:db8::1',
+    port: 51820,
+  });
+  assert.deepEqual(splitEndpointHostPort('2001:db8::1'), {
+    host: '2001:db8::1',
+  });
 });

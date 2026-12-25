@@ -211,6 +211,15 @@ export interface SystemSettingsSnapshot {
   zonename: string;
   timezone: string;
   crontab: string;
+  rcLocal: string;
+}
+
+export interface ProfilesTransferResult {
+  ok: boolean;
+  count?: number;
+  filePath?: string;
+  canceled?: boolean;
+  error?: string;
 }
 
 export interface OpenVpnUserItem {

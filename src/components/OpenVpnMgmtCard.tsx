@@ -15,6 +15,7 @@ import {
   Users,
 } from 'lucide-react';
 import type { OpenVpnMgmtSnapshot } from '../shared/types';
+import { useFeedback } from './FeedbackContext';
 
 interface OpenVpnMgmtCardProps {
   profileId: string;
@@ -32,6 +33,7 @@ function generateStrongSecret(length = 16): string {
 }
 
 export const OpenVpnMgmtCard: React.FC<OpenVpnMgmtCardProps> = ({ profileId }) => {
+  const { confirm } = useFeedback();
   const [mgmt, setMgmt] = useState<OpenVpnMgmtSnapshot | null>(null);
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -149,7 +151,12 @@ export const OpenVpnMgmtCard: React.FC<OpenVpnMgmtCardProps> = ({ profileId }) =
   };
 
   const handleDeleteUser = async (username: string): Promise<void> => {
-    if (!window.confirm(`Delete OpenVPN user "${username}"?`)) return;
+    const ok = await confirm({
+      title: `Delete OpenVPN user "${username}"?`,
+      message: `Revoke and delete OpenVPN user account "${username}"?`,
+      confirmLabel: 'Delete User',
+    });
+    if (!ok) return;
     setBusy(true);
     setError(null);
     setNotice(null);

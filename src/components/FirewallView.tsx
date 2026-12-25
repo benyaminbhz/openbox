@@ -6,12 +6,14 @@ import type {
   FirewallSnapshot,
   FirewallZoneItem,
 } from '../shared/types';
+import { useFeedback } from './FeedbackContext';
 
 interface FirewallViewProps {
   profileId: string;
 }
 
 export const FirewallView: React.FC<FirewallViewProps> = ({ profileId }) => {
+  const { confirm, notify } = useFeedback();
   const [data, setData] = useState<FirewallSnapshot | null>(null);
   const [tab, setTab] = useState<'redirects' | 'rules' | 'zones'>('redirects');
   const [loading, setLoading] = useState(false);
@@ -54,6 +56,7 @@ export const FirewallView: React.FC<FirewallViewProps> = ({ profileId }) => {
         return;
       }
       setRedirectForm(null);
+      notify('success', 'Port forward rule saved.');
       await loadFirewall();
     } finally {
       setSaving(false);
@@ -72,6 +75,7 @@ export const FirewallView: React.FC<FirewallViewProps> = ({ profileId }) => {
         return;
       }
       setRuleForm(null);
+      notify('success', 'Firewall traffic rule saved.');
       await loadFirewall();
     } finally {
       setSaving(false);
@@ -91,6 +95,7 @@ export const FirewallView: React.FC<FirewallViewProps> = ({ profileId }) => {
       masq: patch.masq ?? zone.masq,
     });
     if (!res.ok) setError(res.error ?? 'Failed to update zone.');
+    else notify('success', `Updated firewall zone "${zone.name}".`);
     await loadFirewall();
   };
 
@@ -277,29 +282,35 @@ export const FirewallView: React.FC<FirewallViewProps> = ({ profileId }) => {
             value={ruleForm.name}
             onChange={(e) => setRuleForm((p) => (p ? { ...p, name: e.target.value } : p))}
             placeholder="Rule Name"
-            className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-950"
+            className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs sm:col-span-2 dark:border-slate-700 dark:bg-slate-950"
           />
           <input
             type="text"
+            list="openbox-fw-zones"
             value={ruleForm.src ?? ''}
             onChange={(e) => setRuleForm((p) => (p ? { ...p, src: e.target.value } : p))}
-            placeholder="Src zone (wan, lan)"
+            placeholder="Src zone (wan, lan, *)"
             className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-xs dark:border-slate-700 dark:bg-slate-950"
           />
           <input
             type="text"
+            list="openbox-fw-zones"
             value={ruleForm.dest ?? ''}
             onChange={(e) => setRuleForm((p) => (p ? { ...p, dest: e.target.value } : p))}
             placeholder="Dest zone (empty=router)"
             className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-xs dark:border-slate-700 dark:bg-slate-950"
           />
-          <input
-            type="text"
-            value={ruleForm.destPort ?? ''}
-            onChange={(e) => setRuleForm((p) => (p ? { ...p, destPort: e.target.value } : p))}
-            placeholder="Port (443)"
+          <select
+            value={ruleForm.proto ?? ''}
+            onChange={(e) => setRuleForm((p) => (p ? { ...p, proto: e.target.value } : p))}
             className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-xs dark:border-slate-700 dark:bg-slate-950"
-          />
+          >
+            <option value="">Any Protocol</option>
+            <option value="tcp">TCP</option>
+            <option value="udp">UDP</option>
+            <option value="tcp udp">TCP + UDP</option>
+            <option value="icmp">ICMP (Ping)</option>
+          </select>
           <select
             value={ruleForm.target}
             onChange={(e) =>
@@ -313,6 +324,27 @@ export const FirewallView: React.FC<FirewallViewProps> = ({ profileId }) => {
             <option value="REJECT">REJECT</option>
             <option value="DROP">DROP</option>
           </select>
+          <input
+            type="text"
+            value={ruleForm.srcIp ?? ''}
+            onChange={(e) => setRuleForm((p) => (p ? { ...p, srcIp: e.target.value } : p))}
+            placeholder="Source IP / CIDR (optional)"
+            className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-xs sm:col-span-2 dark:border-slate-700 dark:bg-slate-950"
+          />
+          <input
+            type="text"
+            value={ruleForm.destIp ?? ''}
+            onChange={(e) => setRuleForm((p) => (p ? { ...p, destIp: e.target.value } : p))}
+            placeholder="Dest IP / CIDR (optional)"
+            className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-xs sm:col-span-2 dark:border-slate-700 dark:bg-slate-950"
+          />
+          <input
+            type="text"
+            value={ruleForm.destPort ?? ''}
+            onChange={(e) => setRuleForm((p) => (p ? { ...p, destPort: e.target.value } : p))}
+            placeholder="Dest Port(s) (e.g. 443 or 1000-2000)"
+            className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-xs dark:border-slate-700 dark:bg-slate-950"
+          />
           <div className="flex gap-1.5">
             <button
               type="button"
@@ -329,6 +361,11 @@ export const FirewallView: React.FC<FirewallViewProps> = ({ profileId }) => {
               Save
             </button>
           </div>
+          <datalist id="openbox-fw-zones">
+            {(data?.zones ?? []).map((z) => (
+              <option key={z.name} value={z.name} />
+            ))}
+          </datalist>
         </form>
       )}
 
@@ -353,7 +390,30 @@ export const FirewallView: React.FC<FirewallViewProps> = ({ profileId }) => {
               ) : (
                 data!.redirects.map((r) => (
                   <tr key={r.section}>
-                    <td className="px-4 py-2.5 font-medium">{r.name}</td>
+                    <td className="px-4 py-2.5">
+                      <div className="flex items-center gap-2">
+                        <input
+                          type="checkbox"
+                          checked={r.enabled}
+                          title="Toggle port forward"
+                          onChange={async () => {
+                            setError(null);
+                            const res = await window.openwrtApi.saveFirewallRedirect(profileId, {
+                              ...r,
+                              enabled: !r.enabled,
+                            });
+                            if (!res.ok) {
+                              setError(res.error ?? 'Failed to toggle port forward.');
+                              return;
+                            }
+                            await loadFirewall();
+                          }}
+                        />
+                        <span className={r.enabled ? 'font-medium' : 'opacity-50 line-through'}>
+                          {r.name}
+                        </span>
+                      </div>
+                    </td>
                     <td className="px-4 py-2.5 font-mono">
                       {r.src} :{r.srcDport} ({r.proto})
                     </td>
@@ -371,11 +431,25 @@ export const FirewallView: React.FC<FirewallViewProps> = ({ profileId }) => {
                         </button>
                         <button
                           type="button"
-                          onClick={() =>
-                            void window.openwrtApi
-                              .deleteFirewallRedirect(profileId, r.section)
-                              .then(() => loadFirewall())
-                          }
+                          onClick={async () => {
+                            const ok = await confirm({
+                              title: `Delete port forward "${r.name}"?`,
+                              message: `Remove DNAT redirect ${r.src}:${r.srcDport} → ${r.destIp}?`,
+                              confirmLabel: 'Delete Redirect',
+                            });
+                            if (!ok) return;
+                            setError(null);
+                            const res = await window.openwrtApi.deleteFirewallRedirect(
+                              profileId,
+                              r.section,
+                            );
+                            if (!res.ok) {
+                              setError(res.error ?? 'Failed to delete port forward.');
+                              return;
+                            }
+                            notify('success', `Deleted port forward "${r.name}".`);
+                            await loadFirewall();
+                          }}
                           className="rounded p-1.5 text-slate-500 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/40"
                         >
                           <Trash2 className="h-3.5 w-3.5" />
@@ -410,11 +484,18 @@ export const FirewallView: React.FC<FirewallViewProps> = ({ profileId }) => {
                       <input
                         type="checkbox"
                         checked={rule.enabled}
-                        onChange={() =>
-                          void window.openwrtApi
-                            .saveFirewallRule(profileId, { ...rule, enabled: !rule.enabled })
-                            .then(() => loadFirewall())
-                        }
+                        onChange={async () => {
+                          setError(null);
+                          const res = await window.openwrtApi.saveFirewallRule(profileId, {
+                            ...rule,
+                            enabled: !rule.enabled,
+                          });
+                          if (!res.ok) {
+                            setError(res.error ?? 'Failed to toggle firewall rule.');
+                            return;
+                          }
+                          await loadFirewall();
+                        }}
                       />
                       <span className={rule.enabled ? 'font-medium' : 'opacity-50 line-through'}>
                         {rule.name}
@@ -451,11 +532,25 @@ export const FirewallView: React.FC<FirewallViewProps> = ({ profileId }) => {
                       </button>
                       <button
                         type="button"
-                        onClick={() =>
-                          void window.openwrtApi
-                            .deleteFirewallRule(profileId, rule.section)
-                            .then(() => loadFirewall())
-                        }
+                        onClick={async () => {
+                          const ok = await confirm({
+                            title: `Delete firewall rule "${rule.name}"?`,
+                            message: `Permanently delete traffic rule "${rule.name}"?`,
+                            confirmLabel: 'Delete Rule',
+                          });
+                          if (!ok) return;
+                          setError(null);
+                          const res = await window.openwrtApi.deleteFirewallRule(
+                            profileId,
+                            rule.section,
+                          );
+                          if (!res.ok) {
+                            setError(res.error ?? 'Failed to delete firewall rule.');
+                            return;
+                          }
+                          notify('success', `Deleted firewall rule "${rule.name}".`);
+                          await loadFirewall();
+                        }}
                         className="rounded p-1.5 text-slate-500 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/40"
                       >
                         <Trash2 className="h-3.5 w-3.5" />

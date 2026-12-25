@@ -1,9 +1,10 @@
-import { app, safeStorage } from 'electron';
+import { app, dialog, safeStorage } from 'electron';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import type {
   AuthType,
+  ProfilesTransferResult,
   RouterProfile,
   RouterProfileInput,
   SaveProfileResult,
@@ -298,5 +299,111 @@ export class ProfileStorage {
     }
     target.lastConnectedAt = new Date().toISOString();
     writeStoredProfiles(profiles);
+  }
+
+  async exportProfiles(): Promise<ProfilesTransferResult> {
+    const profiles = this.listProfiles();
+    const savePick = await dialog.showSaveDialog({
+      title: 'Export OpenBox Router Profiles (No Passwords)',
+      defaultPath: 'openbox-routers.json',
+      filters: [{ name: 'JSON', extensions: ['json'] }],
+    });
+    if (savePick.canceled || !savePick.filePath) {
+      return { ok: false, canceled: true };
+    }
+    const sanitized = profiles.map((p) => ({
+      name: p.name,
+      transport: p.transport,
+      host: p.host,
+      port: p.port,
+      useHttps: p.useHttps,
+      allowSelfSigned: p.allowSelfSigned,
+      username: p.username,
+      authType: p.authType,
+      privateKeyPath: p.privateKeyPath,
+      tagColor: p.tagColor,
+    }));
+    try {
+      fs.writeFileSync(
+        savePick.filePath,
+        JSON.stringify({ app: 'OpenBox', version: 1, profiles: sanitized }, null, 2),
+        'utf8',
+      );
+      return { ok: true, count: sanitized.length, filePath: savePick.filePath };
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : 'Failed to export profiles.' };
+    }
+  }
+
+  async importProfiles(): Promise<ProfilesTransferResult> {
+    const openPick = await dialog.showOpenDialog({
+      title: 'Import OpenBox Router Profiles',
+      properties: ['openFile'],
+      filters: [{ name: 'JSON', extensions: ['json'] }],
+    });
+    if (openPick.canceled || openPick.filePaths.length === 0) {
+      return { ok: false, canceled: true };
+    }
+    try {
+      const raw = fs.readFileSync(openPick.filePaths[0], 'utf8');
+      const parsed = JSON.parse(raw) as unknown;
+      const list = Array.isArray(parsed)
+        ? parsed
+        : parsed && typeof parsed === 'object' && Array.isArray((parsed as { profiles?: unknown }).profiles)
+          ? (parsed as { profiles: unknown[] }).profiles
+          : null;
+      if (!list) {
+        return { ok: false, error: 'Invalid router profiles JSON file.' };
+      }
+      const existing = this.listProfiles();
+      const existingKeys = new Set(
+        existing.map((p) => `${p.transport}|${p.username}@${p.host}:${p.port}`.toLowerCase()),
+      );
+      let imported = 0;
+      for (const item of list) {
+        if (!item || typeof item !== 'object') continue;
+        const rec = item as Record<string, unknown>;
+        const host = typeof rec.host === 'string' ? rec.host.trim() : '';
+        if (!host) continue;
+        const transport: TransportMode = rec.transport === 'ssh' ? 'ssh' : 'ubus';
+        const port = typeof rec.port === 'number' ? rec.port : undefined;
+        const username = typeof rec.username === 'string' ? rec.username : 'root';
+        const target = parseConnectTarget(
+          host,
+          transport,
+          port,
+          typeof rec.useHttps === 'boolean' ? rec.useHttps : undefined,
+        );
+        const key = `${transport}|${username.trim() || 'root'}@${target.host}:${target.port}`.toLowerCase();
+        if (existingKeys.has(key)) continue;
+        const res = this.saveProfile({
+          name: typeof rec.name === 'string' ? rec.name : '',
+          transport,
+          host: target.host,
+          port: target.port,
+          useHttps: target.useHttps,
+          allowSelfSigned: typeof rec.allowSelfSigned === 'boolean' ? rec.allowSelfSigned : true,
+          username,
+          authType: rec.authType === 'key' ? 'key' : 'password',
+          privateKeyPath: typeof rec.privateKeyPath === 'string' ? rec.privateKeyPath : undefined,
+          tagColor:
+            rec.tagColor === 'sky' ||
+            rec.tagColor === 'emerald' ||
+            rec.tagColor === 'amber' ||
+            rec.tagColor === 'rose' ||
+            rec.tagColor === 'violet' ||
+            rec.tagColor === 'slate'
+              ? rec.tagColor
+              : 'sky',
+        });
+        if (res.ok) {
+          existingKeys.add(key);
+          imported += 1;
+        }
+      }
+      return { ok: true, count: imported, filePath: openPick.filePaths[0] };
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : 'Failed to import profiles.' };
+    }
   }
 }

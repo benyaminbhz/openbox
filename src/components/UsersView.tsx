@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Lock, Pencil, Plus, RefreshCw, Shield, Trash2, UserCheck, Users } from 'lucide-react';
 import type { RouterUserInfo, RouterUserInput, RouterUserRole } from '../shared/types';
+import { useFeedback } from './FeedbackContext';
 
 interface UsersViewProps {
   profileId: string;
@@ -35,6 +36,7 @@ function getRoleBadge(role: RouterUserRole): { label: string; cls: string } {
 }
 
 export const UsersView: React.FC<UsersViewProps> = ({ profileId }) => {
+  const { confirm, notify } = useFeedback();
   const [users, setUsers] = useState<RouterUserInfo[]>([]);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -76,6 +78,7 @@ export const UsersView: React.FC<UsersViewProps> = ({ profileId }) => {
         return;
       }
       setForm({ username: '', password: '', role: 'readonly' });
+      notify('success', 'Router user account saved.');
       await loadUsers();
     } finally {
       setSaving(false);
@@ -83,6 +86,12 @@ export const UsersView: React.FC<UsersViewProps> = ({ profileId }) => {
   };
 
   const handleDelete = async (user: RouterUserInfo): Promise<void> => {
+    const ok = await confirm({
+      title: `Delete user "${user.username}"?`,
+      message: `Remove rpcd login account "${user.username}" from this router?`,
+      confirmLabel: 'Delete User',
+    });
+    if (!ok) return;
     setError(null);
     const res = await window.openwrtApi.deleteUser(profileId, user.section);
     if (!res.ok) {
@@ -92,6 +101,7 @@ export const UsersView: React.FC<UsersViewProps> = ({ profileId }) => {
     if (form.section === user.section) {
       setForm({ username: '', password: '', role: 'readonly' });
     }
+    notify('success', `Deleted user "${user.username}".`);
     await loadUsers();
   };
 

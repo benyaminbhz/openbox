@@ -12,6 +12,7 @@ import type {
   OpenVpnMgmtSnapshot,
   OpenVpnProfileDownloadResult,
   PackageManagerSnapshot,
+  ProfilesTransferResult,
   StaticLeaseInput,
   StaticLeaseItem,
   StaticRouteInput,
@@ -369,6 +370,8 @@ export interface OpenWrtApi {
   listProfiles: () => Promise<RouterProfile[]>;
   saveProfile: (input: RouterProfileInput) => Promise<SaveProfileResult>;
   deleteProfile: (id: string) => Promise<boolean>;
+  exportProfiles: () => Promise<ProfilesTransferResult>;
+  importProfiles: () => Promise<ProfilesTransferResult>;
   pickKeyFile: () => Promise<string | null>;
   discoverNeighbors: () => Promise<DiscoveredNeighbor[]>;
   testConnection: (input: RouterProfileInput) => Promise<ConnectionResult>;
@@ -473,6 +476,8 @@ export interface OpenWrtApi {
   ) => Promise<ActionResult>;
   changeRootPassword: (profileId: string, newPassword: string) => Promise<ActionResult>;
   saveCrontab: (profileId: string, content: string) => Promise<ActionResult>;
+  saveStartupScript: (profileId: string, content: string) => Promise<ActionResult>;
+  wakeOnLan: (profileId: string, mac: string, iface?: string) => Promise<ActionResult>;
   downloadBackup: (profileId: string) => Promise<BackupDownloadResult>;
   restoreBackup: (profileId: string) => Promise<BackupRestoreResult>;
   fetchUciChanges: (profileId: string) => Promise<DataResult<UciChangesSnapshot>>;

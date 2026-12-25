@@ -12,9 +12,11 @@ import {
   Trash2,
   UserX,
   Wifi,
+  Zap,
 } from 'lucide-react';
 import { formatUptime } from '../shared/format';
 import type { ConnectedClientInfo, StaticLeaseInput, StaticLeaseItem } from '../shared/types';
+import { useFeedback } from './FeedbackContext';
 
 interface ClientsViewProps {
   profileId: string;
@@ -29,6 +31,7 @@ function getSignalColor(dbm?: number): string {
 }
 
 export const ClientsView: React.FC<ClientsViewProps> = ({ profileId }) => {
+  const { confirm, notify } = useFeedback();
   const [tab, setTab] = useState<'active' | 'static'>('active');
   const [clients, setClients] = useState<ConnectedClientInfo[]>([]);
   const [staticLeases, setStaticLeases] = useState<StaticLeaseItem[]>([]);
@@ -67,6 +70,57 @@ export const ClientsView: React.FC<ClientsViewProps> = ({ profileId }) => {
     setLeaseForm(null);
     void loadAll();
   }, [loadAll]);
+
+  const staticByMac = useMemo(
+    () => new Map(staticLeases.map((l) => [l.mac.toUpperCase(), l])),
+    [staticLeases],
+  );
+
+  const handleWake = async (mac: string, label: string): Promise<void> => {
+    setError(null);
+    const res = await window.openwrtApi.wakeOnLan(profileId, mac);
+    if (res.ok) {
+      notify('success', `Sent Wake-on-LAN magic packet to ${label} (${mac}).`);
+    } else {
+      setError(res.error ?? 'Wake-on-LAN failed.');
+    }
+  };
+
+  const handleKick = async (client: ConnectedClientInfo): Promise<void> => {
+    if (!client.wifiDevice) return;
+    const ok = await confirm({
+      title: `Disconnect "${client.hostname}"?`,
+      message: `Deauthenticate wireless station ${client.mac} from ${client.ssid || client.wifiDevice}?`,
+      confirmLabel: 'Kick Client',
+      tone: 'warning',
+    });
+    if (!ok) return;
+    setError(null);
+    const res = await window.openwrtApi.kickWifiClient(profileId, client.wifiDevice, client.mac);
+    if (!res.ok) {
+      setError(res.error ?? 'Failed to kick wireless client.');
+      return;
+    }
+    notify('success', `Disconnected ${client.hostname}.`);
+    await loadAll();
+  };
+
+  const handleDeleteLease = async (lease: StaticLeaseItem): Promise<void> => {
+    const ok = await confirm({
+      title: `Delete static lease "${lease.name}"?`,
+      message: `Remove DHCP IP reservation ${lease.ip} (${lease.mac})?`,
+      confirmLabel: 'Delete Lease',
+    });
+    if (!ok) return;
+    setError(null);
+    const res = await window.openwrtApi.deleteStaticLease(profileId, lease.section);
+    if (!res.ok) {
+      setError(res.error ?? 'Failed to delete static lease.');
+      return;
+    }
+    notify('success', `Deleted static lease "${lease.name}".`);
+    await loadAll();
+  };
 
   const counts = useMemo(() => {
     let wifi = 0;
@@ -114,6 +168,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({ profileId }) => {
         return;
       }
       setLeaseForm(null);
+      notify('success', 'Static DHCP reservation saved.');
       await loadAll();
     } finally {
       setSaving(false);
@@ -290,9 +345,20 @@ export const ClientsView: React.FC<ClientsViewProps> = ({ profileId }) => {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
-                  {filteredClients.map((client) => (
+                  {filteredClients.map((client) => {
+                    const existingStatic = staticByMac.get(client.mac.toUpperCase());
+                    return (
                     <tr key={client.mac} className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40">
-                      <td className="px-4 py-2.5 font-medium">{client.hostname}</td>
+                      <td className="px-4 py-2.5 font-medium">
+                        <div className="flex items-center gap-1.5">
+                          <span>{client.hostname}</span>
+                          {existingStatic && (
+                            <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-600 dark:text-emerald-400">
+                              Static
+                            </span>
+                          )}
+                        </div>
+                      </td>
                       <td className="px-4 py-2.5 font-mono">{client.ip ?? '-'}</td>
                       <td className="px-4 py-2.5">
                         <button
@@ -324,12 +390,21 @@ export const ClientsView: React.FC<ClientsViewProps> = ({ profileId }) => {
                       </td>
                       <td className="px-4 py-2.5 font-mono text-[11px]">
                         {client.signalDbm !== undefined ? (
-                          <span className={`font-semibold ${getSignalColor(client.signalDbm)}`}>
-                            {client.signalDbm} dBm
-                          </span>
+                          <div>
+                            <span className={`font-semibold ${getSignalColor(client.signalDbm)}`}>
+                              {client.signalDbm} dBm
+                            </span>
+                            {(client.rxRateMbps || client.txRateMbps) && (
+                              <div className="text-[10px] text-slate-400">
+                                {client.rxRateMbps ? `↓${client.rxRateMbps}` : ''}
+                                {client.rxRateMbps && client.txRateMbps ? ' / ' : ''}
+                                {client.txRateMbps ? `↑${client.txRateMbps}` : ''} Mbps
+                              </div>
+                            )}
+                          </div>
                         ) : client.leaseExpiresIn !== undefined ? (
                           <span className="text-slate-400">
-                            {formatUptime(client.leaseExpiresIn)}
+                            Lease: {formatUptime(client.leaseExpiresIn)}
                           </span>
                         ) : (
                           '-'
@@ -337,32 +412,41 @@ export const ClientsView: React.FC<ClientsViewProps> = ({ profileId }) => {
                       </td>
                       <td className="px-4 py-2.5 text-right">
                         <div className="inline-flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => void handleWake(client.mac, client.hostname)}
+                            title="Send Wake-on-LAN packet"
+                            className="inline-flex items-center gap-1 rounded border border-slate-200 px-2 py-1 text-[11px] hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800"
+                          >
+                            <Zap className="h-3 w-3 text-amber-500" />
+                            Wake
+                          </button>
                           {client.ip && (
                             <button
                               type="button"
                               onClick={() =>
-                                setLeaseForm({
-                                  name: client.hostname,
-                                  mac: client.mac,
-                                  ip: client.ip!,
-                                  leasetime: '12h',
-                                })
+                                setLeaseForm(
+                                  existingStatic
+                                    ? { ...existingStatic }
+                                    : {
+                                        name: client.hostname,
+                                        mac: client.mac,
+                                        ip: client.ip!,
+                                        leasetime: '12h',
+                                      },
+                                )
                               }
-                              title="Reserve Static DHCP IP"
+                              title={existingStatic ? 'Edit Static DHCP IP' : 'Reserve Static DHCP IP'}
                               className="inline-flex items-center gap-1 rounded border border-slate-200 px-2 py-1 text-[11px] hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800"
                             >
                               <Bookmark className="h-3 w-3" />
-                              Make Static
+                              {existingStatic ? 'Edit Static' : 'Make Static'}
                             </button>
                           )}
                           {client.connectionType === 'wifi' && client.wifiDevice && (
                             <button
                               type="button"
-                              onClick={() =>
-                                void window.openwrtApi
-                                  .kickWifiClient(profileId, client.wifiDevice!, client.mac)
-                                  .then(() => loadAll())
-                              }
+                              onClick={() => void handleKick(client)}
                               title="Disconnect Wi-Fi client"
                               className="inline-flex items-center gap-1 rounded border border-rose-200 bg-rose-50 px-2 py-1 text-[11px] text-rose-700 hover:bg-rose-100 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-300"
                             >
@@ -373,7 +457,8 @@ export const ClientsView: React.FC<ClientsViewProps> = ({ profileId }) => {
                         </div>
                       </td>
                     </tr>
-                  ))}
+                  );
+                  })}
                 </tbody>
               </table>
             )}
@@ -400,6 +485,15 @@ export const ClientsView: React.FC<ClientsViewProps> = ({ profileId }) => {
                     <div className="inline-flex items-center gap-1">
                       <button
                         type="button"
+                        onClick={() => void handleWake(lease.mac, lease.name)}
+                        title="Send Wake-on-LAN packet"
+                        className="inline-flex items-center gap-1 rounded border border-slate-200 px-2 py-1 text-[11px] hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800"
+                      >
+                        <Zap className="h-3 w-3 text-amber-500" />
+                        Wake
+                      </button>
+                      <button
+                        type="button"
                         onClick={() => setLeaseForm({ ...lease })}
                         className="rounded p-1.5 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
                       >
@@ -407,11 +501,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({ profileId }) => {
                       </button>
                       <button
                         type="button"
-                        onClick={() =>
-                          void window.openwrtApi
-                            .deleteStaticLease(profileId, lease.section)
-                            .then(() => loadAll())
-                        }
+                        onClick={() => void handleDeleteLease(lease)}
                         className="rounded p-1.5 text-slate-500 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/40"
                       >
                         <Trash2 className="h-3.5 w-3.5" />

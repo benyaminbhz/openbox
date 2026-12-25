@@ -24,6 +24,8 @@ const api: OpenWrtApi = {
   listProfiles: () => ipcRenderer.invoke('profiles:list'),
   saveProfile: (input: RouterProfileInput) => ipcRenderer.invoke('profiles:save', input),
   deleteProfile: (id: string) => ipcRenderer.invoke('profiles:delete', id),
+  exportProfiles: () => ipcRenderer.invoke('profiles:export'),
+  importProfiles: () => ipcRenderer.invoke('profiles:import'),
   pickKeyFile: () => ipcRenderer.invoke('dialog:pickKeyFile'),
   discoverNeighbors: () => ipcRenderer.invoke('neighbors:discover'),
   testConnection: (input: RouterProfileInput) => ipcRenderer.invoke('ssh:test', input),
@@ -132,6 +134,10 @@ const api: OpenWrtApi = {
     ipcRenderer.invoke('router:changeRootPw', profileId, newPassword),
   saveCrontab: (profileId: string, content: string) =>
     ipcRenderer.invoke('router:saveCrontab', profileId, content),
+  saveStartupScript: (profileId: string, content: string) =>
+    ipcRenderer.invoke('router:saveStartup', profileId, content),
+  wakeOnLan: (profileId: string, mac: string, iface?: string) =>
+    ipcRenderer.invoke('router:wol', profileId, mac, iface),
   downloadBackup: (profileId: string) => ipcRenderer.invoke('router:backup', profileId),
   restoreBackup: (profileId: string) => ipcRenderer.invoke('router:backupRestore', profileId),
   fetchUciChanges: (profileId: string) => ipcRenderer.invoke('router:uciChanges', profileId),

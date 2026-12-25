@@ -50,7 +50,9 @@ import {
   revertUciChanges,
   runPackageAction,
   saveCrontab,
+  saveStartupScript,
   saveSystemSettings,
+  wakeOnLan,
 } from './router-system-ops';
 import {
   createWgTunnel,
@@ -215,6 +217,12 @@ export function registerCrudHandlers(
   );
   ipcMain.handle('router:saveCrontab', (_e, id: string, content: string) =>
     runAction(id, ({ shExec }) => saveCrontab(shExec, content)),
+  );
+  ipcMain.handle('router:saveStartup', (_e, id: string, content: string) =>
+    runAction(id, ({ shExec }) => saveStartupScript(shExec, content)),
+  );
+  ipcMain.handle('router:wol', (_e, id: string, mac: string, iface?: string) =>
+    runAction(id, ({ shExec }) => wakeOnLan(shExec, mac, iface)),
   );
   ipcMain.handle('router:backupRestore', async (_e, id: string) => {
     try {

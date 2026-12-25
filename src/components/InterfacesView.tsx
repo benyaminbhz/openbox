@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
+  Eye,
+  EyeOff,
   Globe,
   Network,
   Pencil,
@@ -20,13 +22,16 @@ import type {
   LogicalInterfaceInfo,
   StaticRouteInput,
 } from '../shared/types';
+import { useFeedback } from './FeedbackContext';
 
 interface InterfacesViewProps {
   profileId: string;
 }
 
 export const InterfacesView: React.FC<InterfacesViewProps> = ({ profileId }) => {
+  const { confirm, notify } = useFeedback();
   const [data, setData] = useState<InterfacesSnapshot | null>(null);
+  const [showPppPw, setShowPppPw] = useState(false);
   const [tab, setTab] = useState<'interfaces' | 'routes' | 'dns'>('interfaces');
   const [routeSearch, setRouteSearch] = useState('');
   const [loading, setLoading] = useState(false);
@@ -97,6 +102,7 @@ export const InterfacesView: React.FC<InterfacesViewProps> = ({ profileId }) => 
         return;
       }
       setIfaceForm(null);
+      notify('success', 'Interface configuration saved.');
       await loadData();
     } finally {
       setSaving(false);
@@ -115,6 +121,7 @@ export const InterfacesView: React.FC<InterfacesViewProps> = ({ profileId }) => 
         return;
       }
       setRouteForm(null);
+      notify('success', 'Static route saved.');
       await loadData();
     } finally {
       setSaving(false);
@@ -133,6 +140,7 @@ export const InterfacesView: React.FC<InterfacesViewProps> = ({ profileId }) => 
         return;
       }
       setDnsForm(null);
+      notify('success', 'Local DNS host saved.');
       await loadData();
     } finally {
       setSaving(false);
@@ -332,11 +340,17 @@ export const InterfacesView: React.FC<InterfacesViewProps> = ({ profileId }) => 
           </select>
           <input
             type="text"
+            list="openbox-net-devices"
             value={ifaceForm.device ?? ''}
             onChange={(e) => setIfaceForm((p) => (p ? { ...p, device: e.target.value } : p))}
             placeholder="Device (eth0, br-lan)"
             className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-xs dark:border-slate-700 dark:bg-slate-950"
           />
+          <datalist id="openbox-net-devices">
+            {(data?.availableDevices ?? []).map((dev) => (
+              <option key={dev} value={dev} />
+            ))}
+          </datalist>
           {ifaceForm.proto === 'static' && (
             <>
               <input
@@ -363,28 +377,75 @@ export const InterfacesView: React.FC<InterfacesViewProps> = ({ profileId }) => 
               />
             </>
           )}
-          <div className="flex items-center gap-2 sm:col-span-6">
+          {ifaceForm.proto === 'pppoe' && (
+            <>
+              <input
+                type="text"
+                required
+                value={ifaceForm.pppUsername ?? ''}
+                onChange={(e) =>
+                  setIfaceForm((p) => (p ? { ...p, pppUsername: e.target.value } : p))
+                }
+                placeholder="PPPoE Username"
+                className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-xs dark:border-slate-700 dark:bg-slate-950"
+              />
+              <div className="relative sm:col-span-2">
+                <input
+                  type={showPppPw ? 'text' : 'password'}
+                  value={ifaceForm.pppPassword ?? ''}
+                  onChange={(e) =>
+                    setIfaceForm((p) => (p ? { ...p, pppPassword: e.target.value } : p))
+                  }
+                  placeholder={
+                    ifaceForm.section
+                      ? 'PPPoE Password (blank to keep)'
+                      : 'PPPoE Password'
+                  }
+                  className="w-full rounded-lg border border-slate-200 bg-white py-1.5 pl-2.5 pr-8 font-mono text-xs dark:border-slate-700 dark:bg-slate-950"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPppPw((v) => !v)}
+                  className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400"
+                >
+                  {showPppPw ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+                </button>
+              </div>
+            </>
+          )}
+          <div className="flex flex-wrap items-center gap-2 sm:col-span-6">
+            {ifaceForm.proto === 'static' && (
+              <input
+                type="text"
+                value={ifaceForm.dns ?? ''}
+                onChange={(e) => setIfaceForm((p) => (p ? { ...p, dns: e.target.value } : p))}
+                placeholder="Custom DNS servers (space separated, optional)"
+                className="min-w-[200px] flex-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-xs dark:border-slate-700 dark:bg-slate-950"
+              />
+            )}
             <input
-              type="text"
-              value={ifaceForm.dns ?? ''}
-              onChange={(e) => setIfaceForm((p) => (p ? { ...p, dns: e.target.value } : p))}
-              placeholder="Custom DNS servers (space separated, optional)"
-              className="flex-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-xs dark:border-slate-700 dark:bg-slate-950"
+              type="number"
+              value={ifaceForm.mtu ?? ''}
+              onChange={(e) => setIfaceForm((p) => (p ? { ...p, mtu: e.target.value } : p))}
+              placeholder="MTU (opt, e.g. 1500)"
+              className="w-40 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-xs dark:border-slate-700 dark:bg-slate-950"
             />
-            <button
-              type="button"
-              onClick={() => setIfaceForm(null)}
-              className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs dark:border-slate-700"
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              disabled={saving}
-              className="rounded-lg bg-sky-600 px-4 py-1.5 text-xs font-semibold text-white hover:bg-sky-500 disabled:opacity-60"
-            >
-              {saving ? 'Applying...' : 'Save Interface'}
-            </button>
+            <div className="ml-auto flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setIfaceForm(null)}
+                className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs dark:border-slate-700"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={saving}
+                className="rounded-lg bg-sky-600 px-4 py-1.5 text-xs font-semibold text-white hover:bg-sky-500 disabled:opacity-60"
+              >
+                {saving ? 'Applying...' : 'Save Interface'}
+              </button>
+            </div>
           </div>
         </form>
       )}
@@ -545,6 +606,8 @@ export const InterfacesView: React.FC<InterfacesViewProps> = ({ profileId }) => 
                                 netmask: cfg.netmask,
                                 gateway: cfg.gateway,
                                 dns: cfg.dns,
+                                mtu: cfg.mtu,
+                                pppUsername: cfg.username,
                               })
                             }
                             title="Edit UCI config"
@@ -578,11 +641,25 @@ export const InterfacesView: React.FC<InterfacesViewProps> = ({ profileId }) => 
                         {iface.name !== 'loopback' && iface.name !== 'lan' && iface.name !== 'wan' && (
                           <button
                             type="button"
-                            onClick={() =>
-                              void window.openwrtApi
-                                .deleteInterfaceConfig(profileId, iface.name)
-                                .then(() => loadData())
-                            }
+                            onClick={async () => {
+                              const ok = await confirm({
+                                title: `Delete interface "${iface.name}"?`,
+                                message: `Remove UCI network interface "${iface.name}" and reload network?`,
+                                confirmLabel: 'Delete Interface',
+                                tone: 'danger',
+                              });
+                              if (!ok) return;
+                              const res = await window.openwrtApi.deleteInterfaceConfig(
+                                profileId,
+                                iface.name,
+                              );
+                              if (!res.ok) {
+                                setError(res.error ?? 'Failed to delete interface.');
+                                return;
+                              }
+                              notify('success', `Deleted interface "${iface.name}".`);
+                              await loadData();
+                            }}
                             title="Delete interface"
                             className="rounded border border-slate-200 p-1.5 text-slate-500 hover:bg-rose-50 hover:text-rose-600 dark:border-slate-700 dark:hover:bg-rose-950/40"
                           >
@@ -618,11 +695,33 @@ export const InterfacesView: React.FC<InterfacesViewProps> = ({ profileId }) => 
                     </span>
                     <button
                       type="button"
-                      onClick={() =>
-                        void window.openwrtApi
-                          .deleteStaticRoute(profileId, sr.section)
-                          .then(() => loadData())
-                      }
+                      title="Edit static route"
+                      onClick={() => setRouteForm({ ...sr })}
+                      className="text-slate-400 hover:text-sky-500"
+                    >
+                      <Pencil className="h-3 w-3" />
+                    </button>
+                    <button
+                      type="button"
+                      title="Delete static route"
+                      onClick={async () => {
+                        const ok = await confirm({
+                          title: 'Delete static route?',
+                          message: `Remove static route to ${sr.target}?`,
+                          confirmLabel: 'Delete Route',
+                        });
+                        if (!ok) return;
+                        const res = await window.openwrtApi.deleteStaticRoute(
+                          profileId,
+                          sr.section,
+                        );
+                        if (!res.ok) {
+                          setError(res.error ?? 'Failed to delete route.');
+                          return;
+                        }
+                        notify('success', 'Static route deleted.');
+                        await loadData();
+                      }}
                       className="text-rose-500 hover:text-rose-600"
                     >
                       <Trash2 className="h-3 w-3" />
@@ -701,17 +800,41 @@ export const InterfacesView: React.FC<InterfacesViewProps> = ({ profileId }) => 
                     <td className="px-4 py-2.5 font-mono font-medium">{d.name}</td>
                     <td className="px-4 py-2.5 font-mono">{d.ip}</td>
                     <td className="px-4 py-2.5 text-right">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          void window.openwrtApi
-                            .deleteDnsDomain(profileId, d.section)
-                            .then(() => loadData())
-                        }
-                        className="rounded p-1.5 text-slate-500 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/40"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
+                      <div className="inline-flex items-center gap-1">
+                        <button
+                          type="button"
+                          title="Edit DNS host"
+                          onClick={() => setDnsForm({ ...d })}
+                          className="rounded p-1.5 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
+                        >
+                          <Pencil className="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          title="Delete DNS host"
+                          onClick={async () => {
+                            const ok = await confirm({
+                              title: `Delete "${d.name}"?`,
+                              message: `Remove local DNS domain entry ${d.name} (${d.ip})?`,
+                              confirmLabel: 'Delete DNS Host',
+                            });
+                            if (!ok) return;
+                            const res = await window.openwrtApi.deleteDnsDomain(
+                              profileId,
+                              d.section,
+                            );
+                            if (!res.ok) {
+                              setError(res.error ?? 'Failed to delete DNS entry.');
+                              return;
+                            }
+                            notify('success', `Deleted DNS host "${d.name}".`);
+                            await loadData();
+                          }}
+                          className="rounded p-1.5 text-slate-500 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/40"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 ))

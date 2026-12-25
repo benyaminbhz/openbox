@@ -1,12 +1,14 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Pencil, Plus, RefreshCw, RotateCw, Route, Trash2 } from 'lucide-react';
 import type { PbrPolicyInput, PbrPolicyRule, PbrSnapshot } from '../shared/types';
+import { useFeedback } from './FeedbackContext';
 
 interface PbrViewProps {
   profileId: string;
 }
 
 export const PbrView: React.FC<PbrViewProps> = ({ profileId }) => {
+  const { confirm, notify } = useFeedback();
   const [data, setData] = useState<PbrSnapshot | null>(null);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -93,13 +95,20 @@ export const PbrView: React.FC<PbrViewProps> = ({ profileId }) => {
     await loadPbr();
   };
 
-  const handleDelete = async (section: string): Promise<void> => {
+  const handleDelete = async (rule: PbrPolicyRule): Promise<void> => {
+    const ok = await confirm({
+      title: `Delete PBR policy "${rule.name}"?`,
+      message: `Remove policy routing rule "${rule.name}" (${rule.interface})?`,
+      confirmLabel: 'Delete Policy',
+    });
+    if (!ok) return;
     setError(null);
-    const res = await window.openwrtApi.deletePbrPolicy(profileId, section);
+    const res = await window.openwrtApi.deletePbrPolicy(profileId, rule.section);
     if (!res.ok) {
       setError(res.error ?? 'Failed to delete PBR rule.');
       return;
     }
+    notify('success', `Deleted PBR policy "${rule.name}".`);
     await loadPbr();
   };
 
@@ -249,7 +258,7 @@ export const PbrView: React.FC<PbrViewProps> = ({ profileId }) => {
                       </button>
                       <button
                         type="button"
-                        onClick={() => void handleDelete(rule.section)}
+                        onClick={() => void handleDelete(rule)}
                         className="rounded p-1.5 text-slate-500 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/40"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
